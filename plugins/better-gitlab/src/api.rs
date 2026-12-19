@@ -177,6 +177,8 @@ pub struct Approvals {
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct NotePosition {
+    /// The diff version the thread was made on; threads of older versions are outdated.
+    pub head_sha: Option<String>,
     pub new_path: Option<String>,
     pub new_line: Option<u32>,
     pub old_path: Option<String>,
@@ -513,6 +515,13 @@ fn fetch(request: &HttpRequest) -> Result<openidea_plugin::HttpResponse, Error> 
     })
 }
 
+/// `body` as JSON text in which no `{{secret:…}}` placeholder survives: the host fills those in
+/// request bodies too (API 1.23), so a comment, title or snippet containing one would send the
+/// token. `{\u007b` is the same text to GitLab after JSON decoding.
+pub(crate) fn json_body(body: &Value) -> String {
+    body.to_string().replace("{{secret:", "{\\u007bsecret:").replace("{{ secret:", "{\\u007b secret:")
+}
+
 fn send(method: &str, url: String, body: Option<Value>) -> Result<Value, Error> {
     if CALLBACK_DEADLINE.get().is_some() && method!="GET" {return Err("Snapshot callbacks permit GET reads only.".into());}
     let mut request = HttpRequest {
@@ -525,11 +534,15 @@ fn send(method: &str, url: String, body: Option<Value>) -> Result<Value, Error> 
 
     if let Some(body) = body {
         request.headers.push(("Content-Type".into(), "application/json".into()));
-        request.body = Some(body.to_string().into_bytes());
+        request.body = Some(json_body(&body).into_bytes());
     }
 
     let response = fetch(&request)?;
     require_callback_read_budget()?;
+    if response.status == 401 {
+        // Maybe another account's token now: who "me" is gets asked again.
+        crate::cache::forget_me();
+    }
     let text = response.text();
 
     match response.status {
@@ -639,6 +652,9 @@ pub(crate) fn paged_until<T: DeserializeOwned>(path: &str, per_page: usize, now:
 
     for page in 1..=MAX_PAGES {
         if now() >= deadline {
+            if page == 1 {
+                return Err("GitLab took too long to answer. Try again.".into());
+            }
             host::log(LogLevel::Warn, &format!("{path}: out of time after {} pages; showing the first {} results.", page - 1, all.len()));
             break;
         }
@@ -1208,7 +1224,7 @@ mod tests {
 
     #[test]
     fn positions_match_diff_lines() {
-        let context = NotePosition { new_path: Some("b".into()), new_line: Some(4), old_path: Some("a".into()), old_line: Some(3) };
+        let context = NotePosition { new_path: Some("b".into()), new_line: Some(4), old_path: Some("a".into()), old_line: Some(3), ..Default::default() };
         let removed = NotePosition { old_path: Some("a".into()), old_line: Some(3), ..NotePosition::default() };
 
         assert!(context.is_at("a", "b", Some(3), Some(4)));

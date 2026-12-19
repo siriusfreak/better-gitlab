@@ -106,7 +106,10 @@ impl BranchReview {
             .filter_map(|d| {
                 let p = d.notes[0].position.as_ref()?;
                 let line = p.new_line?;
-                (p.new_path.as_deref() == Some(relative.as_str())).then_some((line.saturating_sub(1), d))
+                // A thread on an older version of the diff would sit on an unrelated line now.
+                let head = self.mr.as_ref().and_then(|mr| mr.sha.as_deref()).unwrap_or("");
+                let current = p.head_sha.as_deref().is_none_or(|sha| sha.is_empty() || head.is_empty() || sha == head);
+                (current && p.new_path.as_deref() == Some(relative.as_str())).then_some((line.saturating_sub(1), d))
             })
             .collect()
     }
@@ -146,7 +149,8 @@ pub fn suggestions(body: &str) -> Vec<Suggestion> {
                         .and_then(|r| r.split_once('+'))
                         .and_then(|(above, below)| Some((above.parse().ok()?, below.parse().ok()?))),
                 };
-                open = parsed.map(|(above, below)| (above, below, String::new()));
+                // GitLab allows at most 100 lines around the comment; larger ranges are refused.
+                open = parsed.filter(|(above, below): &(u32, u32)| *above <= 100 && *below <= 100).map(|(above, below)| (above, below, String::new()));
             }
         }
     }
@@ -157,7 +161,7 @@ pub fn suggestions(body: &str) -> Vec<Suggestion> {
 /// The edit of `text` that applies `suggestion` to the 0-based commented `line`; `None` past the end of the file.
 fn suggestion_edit(text: &str, line: u32, suggestion: &Suggestion) -> Option<TextEdit> {
     let first = line.checked_sub(suggestion.above)?;
-    let last = line + suggestion.below;
+    let last = line.checked_add(suggestion.below)?;
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
     let last_line = *lines.get(last as usize)?;
 
@@ -670,6 +674,7 @@ impl GitLab {
         crate::safe::discussion_id(id)?;
         let repo = crate::gitlab_project(ctx)?;
         let mr = self.branch.as_ref().and_then(|b| b.mr.clone()).ok_or("The current branch has no open merge request.")?;
+        let _task = host::begin_task("Resolving thread", false);
         api::Project(&repo.path).resolve(mr.iid, id, true)?;
         if let Some(branch) = self.branch.as_mut() {
             branch.threads.retain(|d| d.id != id);

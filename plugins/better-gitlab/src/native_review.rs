@@ -41,7 +41,9 @@ impl Pane {
     /// The selected merge request (cached Details; GitLab when none) and its changes.
     fn load(&self) -> Result<Option<(review_diff::Target, cache::DetailsSnapshot, Vec<crate::api::FileDiff>)>, Error> {
         let Some(target) = review_diff::selected_target() else { return Ok(None) };
-        let snapshot = match cache::load_details(&target.project, target.iid) {
+        // An old snapshot may name an old head, whose diffs refuse new comments: read it again.
+        let fresh = |s: &cache::DetailsSnapshot| cache::now_secs().saturating_sub(s.at) < cache::FRESH_SECS;
+        let snapshot = match cache::load_details(&target.project, target.iid).filter(fresh) {
             Some(snapshot) => snapshot,
             None => {
                 let _task = host::begin_task("Loading merge request", false);
@@ -69,6 +71,7 @@ fn comparison(snapshot: &cache::DetailsSnapshot, path: &str) -> String {
 
 impl GuestReviewView for Pane {
     fn render(&self, _: &Invocation) -> Result<Review, Error> {
+        crate::api::begin_budget();
         let Some((_, snapshot, files)) = self.load()? else {
             return Ok(Review {
                 rows: Vec::new(),
@@ -119,6 +122,7 @@ impl GuestReviewView for Pane {
     }
 
     fn handle(&self, event: Event, _: &Invocation) -> Result<(), Error> {
+        crate::api::begin_budget();
         match event {
             Event::Tree(ViewEvent::Activate(key)) => {
                 let Some((target, snapshot, files)) = self.load()? else { return Err(Error::Stale) };
@@ -169,6 +173,7 @@ impl GuestReviewView for Pane {
     }
 
     fn read_preview(&self, target: Target, _: &Invocation) -> Result<Preview, Error> {
+        crate::api::begin_budget();
         let Some((selected, snapshot, files)) = self.load()? else { return Err(Error::Stale) };
         let path = target.row_key.strip_prefix("file:").unwrap_or_default();
         let file = files.iter().find(|f| f.new_path == path).ok_or(Error::Stale)?;

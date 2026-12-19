@@ -123,8 +123,12 @@ pub(crate) fn file_texts(project: &str, mr: &MergeRequest, file: &FileDiff) -> R
 }
 
 /// Whether `thread` sits on `file`, and on which side and 1-based line.
-fn anchor(thread: &Discussion, file: &FileDiff) -> Option<(ReviewSide, u32)> {
+fn anchor(thread: &Discussion, file: &FileDiff, head: &str) -> Option<(ReviewSide, u32)> {
     let position = thread.notes.first()?.position.as_ref()?;
+    // Threads made on an older version of the diff would land on unrelated lines.
+    if position.head_sha.as_deref().is_some_and(|sha| !sha.is_empty() && !head.is_empty() && sha != head) {
+        return None;
+    }
     match (position.new_line, position.old_line) {
         (Some(line), _) if position.new_path.as_deref() == Some(file.new_path.as_str()) => Some((ReviewSide::Right, line)),
         (None, Some(line)) if position.old_path.as_deref() == Some(file.old_path.as_str()) => Some((ReviewSide::Left, line)),
@@ -157,11 +161,12 @@ fn bounded(text: &str, max: usize) -> String {
 /// The threads of `file`, plus your pending review comments on it, as the diff viewer shows them.
 pub(crate) fn diff_review(mr: &MergeRequest, discussions: &[Discussion], drafts: &[DraftNote], file: &FileDiff) -> DiffReview {
     let open = mr.state == "opened";
+    let head = head_sha(mr);
     let mut threads: Vec<ReviewThread> = discussions
         .iter()
         .filter(|d| !d.is_system())
         .filter_map(|d| {
-            let (side, line) = anchor(d, file)?;
+            let (side, line) = anchor(d, file, &head)?;
             let line = line.saturating_sub(1);
             Some(ReviewThread {
                 id: bounded(&d.id, 200),
@@ -215,7 +220,7 @@ fn parse_key(key: &str) -> Option<(u64, &str)> {
     let mut parts = key.splitn(4, ':');
     (parts.next()? == KEY_PREFIX).then_some(())?;
     let iid = parts.next()?.parse().ok()?;
-    Some((iid, parts.next()?))
+    Some((iid, parts.next().filter(|head| head.len() >= 7 && head.bytes().all(|b| b.is_ascii_hexdigit()))?))
 }
 
 /// The GitLab position of a new comment on 1-based `line` of `side`: a line of the patch keeps its
@@ -234,7 +239,7 @@ pub(crate) fn line_position(file: &FileDiff, side: ReviewSide, line: u32) -> (Op
     for header in lines.iter().filter(|l| l.kind == '@') {
         let Some((old_start, old_count, new_start, new_count)) = hunk_counts(&header.text) else { continue };
         let (start, count) = match side { ReviewSide::Right => (new_start, new_count), ReviewSide::Left => (old_start, old_count) };
-        if line >= start + count {
+        if u64::from(line) >= u64::from(start) + u64::from(count) {
             shift += i64::from(new_count) - i64::from(old_count);
         }
     }
@@ -292,6 +297,9 @@ pub(crate) fn act(event: &DiffReviewEvent) -> Result<DiffReview, String> {
                 return Err("Write a comment first.".into());
             }
             let refs = mr.diff_refs.as_ref().ok_or("GitLab didn't say which commits this merge request compares.")?;
+            if file.diff.is_empty() && !file.new_file && !file.deleted_file {
+                return Err("GitLab didn't send this file's diff (too large or binary). Comment on GitLab.".into());
+            }
             let (old, new) = line_position(file, *side, end + 1);
             let position = api::diff_position(refs, &file.old_path, &file.new_path, old, new);
             match as_draft {

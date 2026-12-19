@@ -989,19 +989,22 @@ impl GitLab {
         }
         let mr = self.list.iter().find(|mr| mr.iid == iid).ok_or("The merge request is no longer in the list. Refresh it.")?;
         let Some(thread) = thread.and_then(|d| self.threads.get(&iid)?.iter().find(|t| t.id == d)) else {
-            return host::open_url(&mr.web_url);
+            return host::open_url(safe::gitlab_url(&mr.web_url)?);
         };
 
         let first = &thread.notes[0];
         if let Some((path, line)) = first.location() {
             let repo = gitlab_project(ctx)?;
-            let opened = host::open_location(&format!("{}/{path}", repo.status.root), line.saturating_sub(1), 0);
+            let opened = match safe::repo_file_path(path) {
+                Ok(path) => host::open_location(&format!("{}/{path}", repo.status.root), line.saturating_sub(1), 0),
+                Err(e) => Err(e),
+            };
             if opened.is_ok() {
                 return Ok(());
             }
         }
 
-        host::open_url(&format!("{}#note_{}", mr.web_url, note.unwrap_or(first.id)))
+        host::open_url(&format!("{}#note_{}", safe::gitlab_url(&mr.web_url)?, note.unwrap_or(first.id)))
     }
 
     fn set_section(&self, section: Section) -> Result<(), Error> {
@@ -1217,7 +1220,7 @@ impl GitLab {
 
         let mr = details.mr.clone();
         match button.as_str() {
-            "browser" => return host::open_url(&mr.web_url),
+            "browser" => return host::open_url(safe::gitlab_url(&mr.web_url)?),
             "copy" => return copy_link(&mr.web_url),
             _ => {}
         }
@@ -1567,6 +1570,8 @@ impl Plugin for GitLab {
 
     fn run_command(&mut self, id: &str, ctx: &Invocation, arg: Option<&str>) -> Result<Option<String>, Error> {
         let _interactive = api::Interactive::start();
+        // Commands may read GitLab or run git: the task gives them the host's longer budget.
+        let _task = host::begin_task("Better GitLab", false);
         // A command is an explicit action: it reads the repository as it is now.
         workspace::forget_status();
         self.ensure_account()?;
@@ -1643,6 +1648,7 @@ impl Plugin for GitLab {
         for event in events {
             if let Some(action) = event.diff_review_action() {
                 let _task = host::begin_task("Saving to GitLab", false);
+                api::begin_budget();
                 let reply = review_diff::act(&action);
                 if reply.is_ok() {
                     // Details and the editor show the new state from the cache.

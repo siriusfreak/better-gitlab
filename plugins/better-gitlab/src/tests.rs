@@ -1278,9 +1278,11 @@ fn second_list_in_the_same_task_respects_the_shared_deadline() {
     api::begin_budget_at(0);
 
     let first: Vec<Discussion> = api::paged_until("/a", 100, now, 35).unwrap();
-    let second: Vec<Discussion> = api::paged_until("/b", 100, now, 35).unwrap();
+    // A list that can't even start in time is an error, never an empty (and cached) list.
+    let second = api::paged_until::<Discussion>("/b", 100, now, 35);
 
-    assert_eq!((first.len(), second.len()), (100, 0));
+    assert_eq!(first.len(), 100);
+    assert!(second.is_err());
     assert_eq!(host.requests().len(), 1);
 }
 
@@ -5709,4 +5711,40 @@ fn the_list_marks_the_merge_request_whose_branch_is_checked_out() {
     let view = GitLab::default().render(LIST, None, &host.invocation()).unwrap();
     let Body::Tree(items) = &view.body else { panic!("{view:?}") };
     assert!(items[0].detail.as_deref().unwrap().starts_with("Checked out · "), "{:?}", items[0].detail);
+}
+
+/// The host fills `{{secret:…}}` placeholders in request bodies: text from GitLab or the repository
+/// (a title, a commit subject, a file in a snippet) must not turn into the token.
+#[test]
+fn secret_placeholders_in_bodies_are_never_filled() {
+    let host = setup();
+    let mut plugin = GitLab::default();
+    plugin.handle(LIST, ViewEvent::Select("mr:7".into()), &host.invocation()).unwrap();
+    ui_kit::web::reveal_view(DETAILS, include_str!("ui_config.json")).unwrap();
+    plugin.render(DETAILS, None, &host.invocation()).unwrap();
+    let message = serde_json::json!({"gl":"comment","iid":7,"body":"see {{secret:token}} and {{secret:secondary-token}}","draft":false}).to_string();
+    let wrapped = serde_json::json!({"channel":"ui-kit","sequence":0,"targetView":DETAILS,"frameId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","project":"/project","op":"opaque-message","message":message});
+    plugin.handle(DETAILS, ViewEvent::Message(wrapped.to_string()), &host.invocation()).unwrap();
+    let sent: Vec<String> = host.requests().iter().filter(|r| r.method == "POST").map(|r| String::from_utf8_lossy(r.body.as_deref().unwrap_or_default()).to_string()).collect();
+    assert_eq!(sent.len(), 1);
+    assert!(!sent[0].contains("glpat-x") && !sent[0].contains("{{secret:"), "{}", sent[0]);
+    let decoded: serde_json::Value = serde_json::from_str(&sent[0]).unwrap();
+    assert_eq!(decoded["body"], "see {{secret:token}} and {{secret:secondary-token}}", "GitLab still gets the text as written");
+}
+
+#[test]
+fn oversized_or_overflowing_suggestions_are_ignored() {
+    assert!(branch::suggestions("```suggestion:-0+400000000\nx\n```").is_empty());
+    assert!(branch::suggestions("```suggestion:-0+4294967295\nx\n```").is_empty());
+    assert_eq!(branch::suggestions("```suggestion:-1+2\nx\n```").len(), 1);
+}
+
+#[test]
+fn threads_of_an_older_diff_version_stay_off_the_diff_and_the_editor() {
+    let mr: api::MergeRequest = serde_json::from_str(MR).unwrap();
+    let file = api::FileDiff { old_path: "src/a.rs".into(), new_path: "src/a.rs".into(), ..Default::default() };
+    let old: Vec<api::Discussion> = serde_json::from_str(&DISCUSSIONS.replace("\"new_line\": 4", "\"new_line\": 4, \"head_sha\": \"0123456\"")).unwrap();
+    assert!(crate::review_diff::diff_review(&mr, &old, &[], &file).threads.is_empty());
+    let current: Vec<api::Discussion> = serde_json::from_str(&DISCUSSIONS.replace("\"new_line\": 4", "\"new_line\": 4, \"head_sha\": \"abcdef1\"")).unwrap();
+    assert_eq!(crate::review_diff::diff_review(&mr, &current, &[], &file).threads.len(), 1);
 }

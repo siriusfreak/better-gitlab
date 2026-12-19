@@ -150,7 +150,8 @@ impl GitLab {
         let me = self.me().map(|me| me.username).unwrap_or_default();
         let details = self.details.as_ref().ok_or("The merge request is not loaded; refresh it.")?;
         let mr = &details.mr;
-        let base = format!("{}/{}", api::server(), repo.path);
+        // The same base the link check uses (`open_markdown_link`), so relative links open.
+        let base = format!("{}/{}/-/merge_requests/{iid}", api::server(), repo.path);
         let threads: Vec<&Discussion> = self.threads.get(&iid).map(|t| t.iter().filter(|d| !d.notes.is_empty()).collect()).unwrap_or_default();
         let unresolved = threads.iter().filter(|d| d.resolvable() && !d.resolved()).count();
         let local = branch::local_branch(mr);
@@ -385,7 +386,7 @@ impl GitLab {
                 Some(format!("Copied {}.", mr.source_branch))
             }
             "browser" => {
-                host::open_url(&mr.web_url)?;
+                host::open_url(safe::gitlab_url(&mr.web_url)?)?;
                 None
             }
             "pipeline" => {
@@ -405,14 +406,14 @@ impl GitLab {
                 }
                 let found = self.threads.get(&iid).and_then(|t| t.iter().find(|d| d.id == thread)).and_then(|d| d.notes.first());
                 let (path, line) = found.and_then(|n| n.location()).ok_or(Error::Stale)?;
-                host::open_location(&format!("{}/{path}", repo.status.root), line.saturating_sub(1), 0)?;
+                host::open_location(&format!("{}/{}", repo.status.root, safe::repo_file_path(path)?), line.saturating_sub(1), 0)?;
                 None
             }
             "open-file" => {
                 let thread = text("thread");
                 let found = self.threads.get(&iid).and_then(|t| t.iter().find(|d| d.id == thread)).and_then(|d| d.notes.first());
                 let (path, line) = found.and_then(|n| n.location()).ok_or(Error::Stale)?;
-                host::open_location(&format!("{}/{path}", repo.status.root), line.saturating_sub(1), 0)?;
+                host::open_location(&format!("{}/{}", repo.status.root, safe::repo_file_path(path)?), line.saturating_sub(1), 0)?;
                 None
             }
             "link" => {

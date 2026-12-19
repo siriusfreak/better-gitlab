@@ -638,11 +638,15 @@ impl GitLab {
     pub(crate) fn open_review_file(&mut self, ctx: &openidea_plugin::Invocation, path: &str) -> Result<(), Error> {
         let repo = gitlab_project(ctx)?;
         let iid = self.checked_selection(&repo, ctx)?;
+        let _task = host::begin_task(&format!("Opening {path}"), false);
         self.ensure_details(&repo.path, iid)?;
+        // A diff opened at an old head refuses new comments: an old snapshot is read again first.
+        if self.details_stale(iid) {
+            self.refresh_details(&repo.path, iid)?;
+        }
         let details = self.details.as_ref().ok_or(Error::Stale)?;
         let files = crate::review_diff::changes(&repo.path, &details.mr)?;
         let file = files.iter().find(|f| f.new_path == path || f.old_path == path).ok_or("This file is not part of the merge request.")?;
-        let _task = host::begin_task(&format!("Opening {path}"), false);
         let threads = self.threads.get(&iid).cloned().unwrap_or_default();
         crate::review_diff::open(&repo.path, &details.mr, file, &threads, &details.drafts)
     }
@@ -668,6 +672,7 @@ impl GitLab {
         let threads: Vec<Discussion> = self.threads.get(&iid).into_iter().flatten().filter(|d| !d.is_system()).cloned().collect();
         let head_sha = details.mr.diff_refs.as_ref().map(|r| r.head_sha.as_str()).unwrap_or("");
         let viewed = viewed(&project, iid);
+        let _task = host::begin_task("Reading local history", false);
         let last_commits = last_commits(ctx, details.mr.diff_refs.as_ref());
         let page = Page {
             context: &context,
@@ -768,6 +773,7 @@ impl GitLab {
 
     pub(crate) fn handle_changes_message(&mut self, message: &str, ctx: &openidea_plugin::Invocation) -> Result<(), Error> {
         if message.len() > 2 * 1024 * 1024 { return Err(Error::Stale); }
+        let _task = host::begin_task("Updating the review", false);
         let message: Value = serde_json::from_str(message).map_err(|e| Error::Invalid(e.to_string()))?;
         if message["reviewContext"].as_str() != Some(self.review_context(ctx)?.as_str()) {
             return Err("This Changes callback belongs to another source page; refresh Changes before acting.".into());

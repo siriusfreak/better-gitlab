@@ -344,7 +344,8 @@ impl GitLab {
         if matches!(event, ViewEvent::Activate(_)) {
             // Construct from the validated repository and numeric MR/note identities, never API text URLs.
             let url = format!(
-                "https://gitlab.com/{}/-/merge_requests/{iid}{}",
+                "{}/{}/-/merge_requests/{iid}{}",
+                crate::api::server(),
                 repo.path,
                 row.note.map(|id| format!("#note_{id}")).unwrap_or_default()
             );

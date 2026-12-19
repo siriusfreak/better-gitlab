@@ -82,7 +82,7 @@ fn touch(key: &str) {
     let mut entries: Vec<(String, u64)> = index().into_iter().filter(|(k, _)| k != key).collect();
     entries.push((key.to_owned(), now_secs()));
     // Oldest use first: evict details beyond the cap (lists are a handful per project).
-    let details: Vec<String> = entries.iter().filter(|(k, _)| k.contains(":mr:") || k.contains(":raw:")).map(|(k, _)| k.clone()).collect();
+    let details: Vec<String> = entries.iter().filter(|(k, _)| k.contains(":mr:") || k.contains(":raw:") || k.contains(":list:")).map(|(k, _)| k.clone()).collect();
     if details.len() > MAX_DETAILS {
         for evicted in &details[..details.len() - MAX_DETAILS] {
             let _ = storage::delete(evicted);
@@ -156,8 +156,17 @@ pub(crate) fn load_me() -> Option<api::User> {
     serde_json::from_str(&storage::get(ME_KEY).ok()??).ok()
 }
 
+/// Asks GitLab who "me" is again next time (after a 401: maybe another account's token).
+pub(crate) fn forget_me() {
+    let _ = storage::delete(ME_KEY);
+}
+
 pub(crate) fn save_me(me: &api::User) {
     check_account();
+    // A token of another account in the same slot: what was cached belongs to that account.
+    if load_me().is_some_and(|old| old.id != 0 && old.id != me.id) {
+        clear();
+    }
     if let Ok(json) = serde_json::to_string(me) {
         let _ = storage::set(ME_KEY, &json);
     }
