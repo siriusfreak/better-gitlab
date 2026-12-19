@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1 (2026-12-20)
+
+- **GitLab server** accepts a bare host such as `gitlab.example.com` and reads it as `https://gitlab.example.com`; with a port or a path prefix (`gitlab.example.com:8443`, `gitlab.example.com/gitlab`) as well. In OpenIDEA 0.1.61 the Settings field drops `:` and `/` while a URL is typed ([openidea#11648](https://github.com/l0ng-ai/openidea/issues/11648)), so the bare host is what can be typed there; pasting a full `https://` URL works too. Plain HTTP, user names, queries and fragments are still refused.
+- The host the plugin talks to is the one OpenIDEA approves for the value (bare host, trailing slash, port, path prefix).
+
 ## 1.0.0 (2026-12-20)
 
 First release of Better GitLab, based on aritti.gitlab 0.5.0 by Arnaud Ritti.

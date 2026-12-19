@@ -21,7 +21,9 @@ Based on [aritti.gitlab](https://github.com/arnaud-ritti/openidea-plugins/tree/m
 2. **gitlab.com:** skip to step 4.
 3. **Self-hosted GitLab** (before making the token, so the token page opens on your server):
    1. Settings › Plugins › Better GitLab › **Permissions**: allow `net:setting:server`.
-   2. Settings › Plugins › Better GitLab: set **GitLab server** to its HTTPS URL, for example `https://gitlab.example.com`, and click **Allow** when OpenIDEA asks to approve the host. (Server already set? Click **Approve** next to the host under **Permissions**.)
+   2. Settings › Plugins › Better GitLab: set **GitLab server** to its host, for example `gitlab.example.com`, and click **Allow** when OpenIDEA asks to approve the host. (Server already set? Click **Approve** next to the host under **Permissions**.)
+
+      Type the bare host: OpenIDEA 0.1.61 checks the field on every keystroke and drops `:` and `/` while you type a URL ([openidea#11648](https://github.com/l0ng-ai/openidea/issues/11648)). A server with a port or a path prefix needs the full URL: paste it, e.g. `https://gitlab.example.com:8443/gitlab`. `https://` is assumed; plain HTTP isn't supported.
 4. Run **GitLab: Create Access Token** (or click **Create Access Token** in the GitLab tool window). GitLab's token page opens with the name `OpenIDEA GitLab` and the `api` and `read_user` scopes filled in.
 5. Paste the token into Settings › Plugins › Better GitLab › **GitLab personal access token**.
 6. Optional permissions, in Settings › Plugins › Better GitLab › **Permissions**: `events` (status bar and threads in the editor), `process:git` (checkout, worktrees, clone) and `project.read` (jump to lines, child repositories).
@@ -275,7 +277,7 @@ Settings › Plugins › Better GitLab.
 | GitLab personal access token | `token` (secret) | — | The token for gitlab.com or your server (`api`, `read_user`). |
 | Secondary GitLab.com personal access token | `secondary-token` (secret) | — | Optional second account. |
 | GitLab.com account slot | `accountSlot` | `primary` | Which token to use: `primary` or `secondary`. |
-| GitLab server | `server` | empty (`https://gitlab.com`) | HTTPS URL of a self-hosted GitLab. Its host is approved through `net:setting:server`. |
+| GitLab server | `server` | empty (`https://gitlab.com`) | Host (`gitlab.example.com`) or HTTPS URL of a self-hosted GitLab. Its host is approved through `net:setting:server`. |
 | Show the current branch's unresolved merge request threads in the editor | `editorReview` | `true` | Threads as gutter markers and problems. |
 | Edit and delete your own comments and react with emoji in the merge request details | `noteActions` | `true` | Comment actions in **Details**. |
 | Show the commits of the selected merge request and each commit's changes | `commitsView` | `true` | The **Commits** section. |
@@ -311,8 +313,9 @@ The token is added to requests by the IDE; the plugin never reads it ([how token
 | "The remote origin is on …, but the GitLab server setting is …" | The repository's remote is on another host than **GitLab server**. If that host is your GitLab, set **GitLab server** to its HTTPS URL. |
 | "GitLab rejected the access token." (401) | The token is wrong, expired or missing `api` / `read_user`. Make a new one. Check **GitLab.com account slot** points at the token you set. |
 | "The repository has no remote on the configured GitLab server…" | Click **Share Project on GitLab…** to publish it, add a remote on your GitLab server, or set **GitLab server** to match your remote. Plain-HTTP servers aren't supported. |
-| A self-hosted server isn't used | The value must be an HTTPS URL; anything else is reported as an error, and nothing falls back to gitlab.com. |
-| "GitLab server must be a valid HTTPS URL…" | Set **GitLab server** to the HTTPS URL of a self-hosted server, or clear it to use gitlab.com. Plain HTTP and other values are refused. |
+| A self-hosted server isn't used | The value must be a host or an HTTPS URL; anything else is reported as an error, and nothing falls back to gitlab.com. |
+| "GitLab server must be a host such as gitlab.example.com or an HTTPS URL…" | Set **GitLab server** to the host (or HTTPS URL) of a self-hosted server, or clear it to use gitlab.com. Plain HTTP, user names, queries and fragments are refused. |
+| Typing a URL in **GitLab server** loses `:` and `/` | An OpenIDEA 0.1.61 issue ([#11648](https://github.com/l0ng-ai/openidea/issues/11648)). Type the bare host, or paste the full URL. |
 | "OpenIDEA has not allowed the GitLab plugin to connect to … yet" or "permission denied: net:… is not granted" | In Settings › Plugins › Better GitLab, under **Permissions**, allow `net:setting:server` and click **Approve** next to your server's host. |
 | "Token not sent to … yet" | Open the GitLab window or run a GitLab command, and confirm sending the token to your server. |
 | "Checking out a branch needs the process:git permission. Allow it in Settings › Plugins › Better GitLab." (or "Adding a worktree needs…") | Allow `process:git`. |

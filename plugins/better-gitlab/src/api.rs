@@ -14,26 +14,36 @@ use crate::safe;
 
 const DEFAULT_SERVER: &str = "https://gitlab.com";
 
-/// A `server` value the plugin may talk to: an HTTPS origin (optionally with a path prefix), without
-/// credentials, query or fragment.
+/// The `server` value as a URL: a bare host (`gitlab.example.com`, optionally with a port or a path
+/// prefix) means `https://` + it, because the IDE's Settings field accepts a bare host while it
+/// is typed (openidea#11648) and derives the `net:setting:server` host from it the same way.
+fn normalized_server(value: &str) -> String {
+    let value = value.trim();
+    match value.contains("://") {
+        true => value.to_owned(),
+        false => format!("https://{value}"),
+    }
+}
+
+/// A `server` value the plugin may talk to: an HTTPS origin (optionally with a port or a path
+/// prefix), written as a URL or as a bare host, without credentials, query or fragment.
 fn plain_https_origin(value: &str) -> bool {
-    let Ok(url) = url::Url::parse(value) else { return false; };
-    url.scheme() == "https" && url.host_str().is_some() && url.username().is_empty() && url.password().is_none()
+    let Ok(url) = url::Url::parse(&normalized_server(value)) else { return false; };
+    url.scheme() == "https" && url.host_str().is_some_and(|h| !h.is_empty()) && url.username().is_empty() && url.password().is_none()
         && url.query().is_none() && url.fragment().is_none()
 }
 
-/// The `server` setting resolved for display and URL building: an HTTPS origin, else gitlab.com. A host other
-/// than gitlab.com is approved on first use through `net:ask`. Anything that acts on the server (token setup,
-/// API requests) must check `server_setting_error` first, so a misconfigured value is reported instead of
-/// silently talking to gitlab.com.
+/// The `server` setting resolved for display and URL building: an HTTPS origin, else gitlab.com.
+/// Anything that acts on the server (token setup, API requests) must check `server_setting_error`
+/// first, so a misconfigured value is reported instead of silently talking to gitlab.com.
 pub fn server() -> String {
     let configured = host::setting_string("server").unwrap_or_default();
-    let Ok(url) = url::Url::parse(configured.trim()) else {
+    if configured.trim().is_empty() || !plain_https_origin(&configured) {
         return DEFAULT_SERVER.to_owned();
-    };
-    match plain_https_origin(configured.trim()) {
-        true => url.as_str().trim_end_matches('/').to_owned(),
-        false => DEFAULT_SERVER.to_owned(),
+    }
+    match url::Url::parse(&normalized_server(&configured)) {
+        Ok(url) => url.as_str().trim_end_matches('/').to_owned(),
+        Err(_) => DEFAULT_SERVER.to_owned(),
     }
 }
 
@@ -47,7 +57,7 @@ pub(crate) fn server_setting_error() -> Option<String> {
     if trimmed.is_empty() || plain_https_origin(trimmed) {
         return None;
     }
-    Some("GitLab server must be a valid HTTPS URL; plain HTTP and other values are not supported. Fix it in Settings › Plugins › Better GitLab.".into())
+    Some("GitLab server must be a host such as gitlab.example.com or an HTTPS URL; plain HTTP, user names, queries and fragments are not supported. Fix it in Settings › Plugins › Better GitLab.".into())
 }
 
 /// Opens the access-token page of the resolved server, refusing a misconfigured `server` setting first.
@@ -1190,6 +1200,31 @@ mod tests {
         assert!(error.contains("net:setting:server"), "{error}");
         assert!(error.contains("Approve next to gitlab.example.com"), "{error}");
         assert!(!error.contains("permission denied"), "{error}");
+    }
+
+    /// The IDE's Settings field takes a bare host while typing (openidea#11648); the plugin reads it as
+    /// `https://<value>`, and the host it talks to is the one the IDE grants for the value.
+    #[test]
+    fn a_bare_host_means_https_and_matches_the_granted_host() {
+        let host = openidea_plugin::mock::MockHost::install();
+        let resolve = |value: &str| {
+            host.set_setting("server", &format!("{value:?}"));
+            (server(), server_setting_error().is_none(), server_host())
+        };
+        let ok = |s: &str, h: &str| (s.to_owned(), true, h.to_owned());
+        assert_eq!(resolve("gitlab.example.com"), ok("https://gitlab.example.com", "gitlab.example.com"));
+        assert_eq!(resolve(" gitlab.example.com/ "), ok("https://gitlab.example.com", "gitlab.example.com"));
+        assert_eq!(resolve("https://gitlab.example.com/"), ok("https://gitlab.example.com", "gitlab.example.com"));
+        assert_eq!(resolve("gitlab.example.com:8443"), ok("https://gitlab.example.com:8443", "gitlab.example.com"));
+        assert_eq!(resolve("https://gitlab.example.com:8443/"), ok("https://gitlab.example.com:8443", "gitlab.example.com"));
+        assert_eq!(resolve("gitlab.example.com/gitlab"), ok("https://gitlab.example.com/gitlab", "gitlab.example.com"));
+        assert_eq!(resolve("https://gitlab.example.com/gitlab/"), ok("https://gitlab.example.com/gitlab", "gitlab.example.com"));
+        assert_eq!(resolve("GitLab.Example.com"), ok("https://gitlab.example.com", "gitlab.example.com"));
+        for refused in ["http://gitlab.example.com", "user@gitlab.example.com", "https://u:p@gitlab.example.com", "gitlab.example.com?x=1", "gitlab.example.com#x", "ftp://gitlab.example.com", "https://"] {
+            let (server, ok, _) = resolve(refused);
+            assert!(!ok && server == DEFAULT_SERVER, "{refused}");
+        }
+        assert_eq!(resolve(""), ok(DEFAULT_SERVER, "gitlab.com"));
     }
 
     #[test]

@@ -1,11 +1,12 @@
 id = "gleisdreieck.better-gitlab"
 name = "Better GitLab"
-version = "1.0.0"
+version = "1.0.1"
 description = """GitLab merge request review in OpenIDEA, on gitlab.com or a self-hosted server. Review in the IDE's own diff viewer with the threads on their lines: comment, reply, resolve, and keep comments pending until you submit the review. The GitLab Changes tool window lists the changed files with their unresolved threads; the editor shows the current branch's open threads at the end of their lines. The GitLab window lists merge requests with filters (cached, so it opens at once), shows Details with approvals, pipeline and merge, the discussion, commits and pipelines with job logs, checks out branches in one step, and creates merge requests. Based on aritti.gitlab by Arnaud Ritti."""
 authors = ["gleisdreieck contributors", "Arnaud Ritti (aritti.gitlab)"]
 homepage = "https://github.com/siriusfreak/better-gitlab"
 license = "MIT"
 change-notes = """\
+1.0.1: GitLab server accepts a bare host (gitlab.example.com), which is what the Settings field lets you type in OpenIDEA 0.1.61; https:// URLs with a port or a path still work. \
 1.0.0: First release of Better GitLab, based on aritti.gitlab 0.5.0. Review in the IDE's diff viewer with threads on their lines (comment, reply, resolve, pending review); the GitLab Changes tool window and the Changes section list the files with unresolved threads; review mode shows the current branch's threads at the end of their lines with Open in Diff and Resolve; Details is a merge request page with checks, Check out, Approve, Merge and a discussion with inline replies; the list and Details open at once from a cache and update in the background; large repositories stay within the host's limits, and a self-hosted server is approved once in Settings."""
 categories = ["vcs"]
 icon = "icon.svg"
