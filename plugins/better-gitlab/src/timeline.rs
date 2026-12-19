@@ -47,7 +47,7 @@ fn bounded(value: &str, bytes: usize) -> String {
             c
         };
         if out.len() + c.len_utf8() > bytes {
-            out.push_str("…");
+            out.push('…');
             break;
         }
         out.push(c);

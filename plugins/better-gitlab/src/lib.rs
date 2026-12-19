@@ -74,12 +74,12 @@ pub(crate) fn no_token() -> String {
     let host = api::server_host();
     match host.as_str() {
         "gitlab.com" => "No GitLab access token yet. Click Create Access Token to make one on gitlab.com (scopes api and read_user), \
-then paste it into GitLab personal access token in Settings › Plugins › GitLab. \
+then paste it into GitLab personal access token in Settings › Plugins › Better GitLab. \
 For a self-hosted GitLab, set GitLab server there first."
             .to_owned(),
         _ => format!(
             "No GitLab access token yet. Click Create Access Token to make one on {host} (scopes api and read_user), \
-then paste it into GitLab personal access token in Settings › Plugins › GitLab."
+then paste it into GitLab personal access token in Settings › Plugins › Better GitLab."
         ),
     }
 }
@@ -253,7 +253,7 @@ const LIST_PAGES: usize = 2;
 
 const NO_REPOSITORY: &str = "The project is not in a git repository.";
 const NO_REMOTE: &str = "The repository has no remote on the configured GitLab server. \
-Share it on GitLab, clone a project from the Projects tab, or check the GitLab server in Settings › Plugins › GitLab.";
+Share it on GitLab, clone a project from the Projects tab, or check the GitLab server in Settings › Plugins › Better GitLab.";
 
 /// Hosts that are never a GitLab server, so a remote there doesn't suggest changing the server setting.
 const NOT_GITLAB: [&str; 4] = ["github.com", "bitbucket.org", "codeberg.org", "dev.azure.com"];
@@ -269,7 +269,7 @@ pub(crate) fn other_server_message(remotes: &[(String, String)]) -> Option<Strin
         .min_by_key(|(name, _)| name.as_str() != "origin")?;
     Some(format!(
         "The remote {name} is on {host}, but the GitLab server setting is {current}. \
-If {host} is your GitLab, set GitLab server to https://{host} in Settings › Plugins › GitLab."
+If {host} is your GitLab, set GitLab server to https://{host} in Settings › Plugins › Better GitLab."
     ))
 }
 
@@ -671,8 +671,8 @@ impl GitLab {
     /// Threads and, when shown, the timeline events of `iid`.
     fn load_timeline(&mut self, project: &str, iid: u64) -> Result<(), Error> {
         let api = api::Project(project);
-        if !self.threads.contains_key(&iid) {
-            self.threads.insert(iid, api.discussions(iid)?);
+        if let std::collections::btree_map::Entry::Vacant(e) = self.threads.entry(iid) {
+            e.insert(api.discussions(iid)?);
         }
 
         if preference(EVENTS_KEY, true) && !self.events.contains_key(&iid) {
@@ -695,8 +695,8 @@ impl GitLab {
         let mr = api.merge_request(iid)?;
         let approvals = api.approvals(iid)?;
         let drafts = api.draft_notes(iid)?;
-        if !self.threads.contains_key(&iid) {
-            self.threads.insert(iid, api.discussions(iid)?);
+        if let std::collections::btree_map::Entry::Vacant(e) = self.threads.entry(iid) {
+            e.insert(api.discussions(iid)?);
         }
 
         self.details = Some(Details {
@@ -1062,11 +1062,10 @@ impl GitLab {
                 return self.open_content_snapshot(ctx, content_tabs::Kind::Diff);
             }
         }
-        if let ViewEvent::Button(id) = &event {
-            if let Some(section) = Section::from_button(id) {
+        if let ViewEvent::Button(id) = &event
+            && let Some(section) = Section::from_button(id) {
                 return self.set_section(section);
             }
-        }
 
         if let ViewEvent::Message(raw) = &event {
             // The page's actions arrive as opaque messages, whose errors the web view doesn't show:
@@ -1085,7 +1084,7 @@ impl GitLab {
                 }
             }
         }
-        if let ViewEvent::Message(raw)=&event{if raw.len()<=8192{if let Ok(message)=serde_json::from_str::<serde_json::Value>(raw){if message["type"]=="markdown-link"{return self.open_markdown_link(ctx,message["url"].as_str().ok_or(Error::Stale)?);}}}}
+        if let ViewEvent::Message(raw)=&event&& raw.len()<=8192&& let Ok(message)=serde_json::from_str::<serde_json::Value>(raw)&& message["type"]=="markdown-link"{return self.open_markdown_link(ctx,message["url"].as_str().ok_or(Error::Stale)?);}
         match Section::stored() {
             Section::Overview | Section::Description | Section::Discussion => self.handle_details(event, ctx),
             Section::Changes => self.handle_changes(event, ctx),
@@ -1335,7 +1334,7 @@ impl GitLab {
                 window_repository(repo, ctx)?;
                 let project = ctx.project().ok_or("No project is open.")?;
                 checkout::check_out(&project, repo, mr).map(|done| done.unwrap_or_else(|| "Nothing was checked out.".into())).map_err(|e| match e {
-                    Error::Denied(_) => ui_kit::denied::message("Checking out a branch", "process:git", "GitLab").into(),
+                    Error::Denied(_) => ui_kit::denied::message("Checking out a branch", "process:git", "Better GitLab").into(),
                     e => e,
                 })
             }
@@ -1400,7 +1399,7 @@ fn first_listed<'a>(first: &str, branches: impl Iterator<Item = &'a str>) -> Vec
 fn copy_link(url: &str) -> Result<(), Error> {
     match host::copy_to_clipboard(url) {
         Err(Error::Denied(_)) => {
-            let denied = ui_kit::denied::message("Copying the link", "clipboard", "GitLab");
+            let denied = ui_kit::denied::message("Copying the link", "clipboard", "Better GitLab");
             host::notify(NotificationLevel::Info, "GitLab link", &format!("{denied}\n{url}"));
             Ok(())
         }
@@ -1887,7 +1886,7 @@ impl GitLab {
             Err(Error::Denied(_)) => host::notify(
                 NotificationLevel::Warning,
                 "Worktree not added",
-                &ui_kit::denied::message("Adding a worktree", "process:git", "GitLab"),
+                &ui_kit::denied::message("Adding a worktree", "process:git", "Better GitLab"),
             ),
             Err(e) => return Err(e),
         }
@@ -1940,16 +1939,14 @@ impl GitLab {
         let api = api::Project(&repo.path);
         let members = api.members().unwrap_or_default();
         let labels = api.labels().unwrap_or_default();
-        if create::get(create::SOURCE_KEY).is_empty() {
-            if let Some(first) = defaults.sources.first() {
+        if create::get(create::SOURCE_KEY).is_empty()
+            && let Some(first) = defaults.sources.first() {
                 let _ = storage::set(create::SOURCE_KEY, first);
             }
-        }
-        if create::get(create::TARGET_KEY).is_empty() {
-            if let Some(first) = defaults.targets.first() {
+        if create::get(create::TARGET_KEY).is_empty()
+            && let Some(first) = defaults.targets.first() {
                 let _ = storage::set(create::TARGET_KEY, first);
             }
-        }
         if create::get(create::TITLE_KEY).is_empty() && !defaults.title.is_empty() {
             let _ = storage::set(create::TITLE_KEY, &defaults.title);
         }
@@ -2004,28 +2001,28 @@ impl GitLab {
                 }
                 let _ = create::set_status("");
                 refresh_new_view();
-                return Ok(());
+                Ok(())
             }
             ViewEvent::Button(id) => match id.as_str() {
                 "refresh" => {
                     self.create.reset();
                     let _ = create::set_status("");
                     refresh_new_view();
-                    return Ok(());
+                    Ok(())
                 }
-                "create-reviewers" => return self.pick_create_reviewers(ctx),
-                "create-labels" => return self.pick_create_labels(ctx),
-                "create-more" => return self.pick_create_more(ctx),
+                "create-reviewers" => self.pick_create_reviewers(ctx),
+                "create-labels" => self.pick_create_labels(ctx),
+                "create-more" => self.pick_create_more(ctx),
                 "create-open-gitlab" => {
                     let repo = gitlab_project(ctx)?;
                     let source = create::get(create::SOURCE_KEY);
                     host::open_url(&api::new_merge_request_url(&repo.path, &source))?;
-                    return Ok(());
+                    Ok(())
                 }
-                "create-submit" => return self.submit_create(ctx),
-                _ => return Ok(()),
+                "create-submit" => self.submit_create(ctx),
+                _ => Ok(()),
             },
-            _ => return Ok(()),
+            _ => Ok(()),
         }
     }
 
@@ -2183,7 +2180,7 @@ impl GitLab {
 
     fn render_commits(&mut self, ctx: &Invocation) -> Result<View, Error> {
         if !commits_enabled() {
-            return Ok(View::message("The commit list is off. Turn it on under Settings › Plugins › GitLab."));
+            return Ok(View::message("The commit list is off. Turn it on under Settings › Plugins › Better GitLab."));
         }
 
         let Some(iid) = Self::selected() else {
@@ -2290,7 +2287,7 @@ impl GitLab {
 
     fn render_pipelines(&mut self, ctx: &Invocation) -> Result<View, Error> {
         if !pipelines_enabled() {
-            return Ok(View::message("The pipeline view is off. Turn it on under Settings › Plugins › GitLab."));
+            return Ok(View::message("The pipeline view is off. Turn it on under Settings › Plugins › Better GitLab."));
         }
 
         let Some(iid) = Self::selected() else {
@@ -2324,9 +2321,9 @@ impl GitLab {
                 continue;
             }
 
-            if !self.jobs.contains_key(&pipeline.id) {
+            if let std::collections::btree_map::Entry::Vacant(e) = self.jobs.entry(pipeline.id) {
                 let _task = host::begin_task("Loading jobs", false);
-                self.jobs.insert(pipeline.id, api.pipeline_jobs(pipeline.id)?);
+                e.insert(api.pipeline_jobs(pipeline.id)?);
             }
 
             items.extend(self.job_items(pipeline.id, &key));
@@ -2619,9 +2616,8 @@ impl Views for GitLab {
                 return Ok(View::message(&no_token()).button(Button::new("new-token", "Create Access Token").icon("external-link")));
             }
 
-            if matches!(view, LIST | DETAILS | NEW) {
-                if let Err(error) = self.ensure_view_owner(ctx) { return Ok(self.unavailable(error, ctx)); }
-            }
+            if matches!(view, LIST | DETAILS | NEW)
+                && let Err(error) = self.ensure_view_owner(ctx) { return Ok(self.unavailable(error, ctx)); }
 
             let rendered = match view {
                 LIST => self.render_list(ctx),

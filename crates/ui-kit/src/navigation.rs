@@ -73,11 +73,10 @@ impl Resolver {
                 continue;
             }
             for (prefix, target) in &self.aliases {
-                if let Some(rest) = key.strip_prefix(prefix) {
-                    if queue.len() < MAX_TARGETS {
+                if let Some(rest) = key.strip_prefix(prefix)
+                    && queue.len() < MAX_TARGETS {
                         queue.push_back((format!("{target}{rest}"), depth + 1));
                     }
-                }
             }
         }
         result

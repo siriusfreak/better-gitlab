@@ -51,7 +51,8 @@
   ],
   "count_labels": {
     "merge-requests": "merge requests",
-    "gitlab-projects": "projects"
+    "gitlab-projects": "projects",
+    "merge-request": ""
   },
   "context_buttons": {
     "merge-requests": [],

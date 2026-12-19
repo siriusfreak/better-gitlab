@@ -1,36 +1,43 @@
-# GitLab
+# Better GitLab
 
-GitLab merge requests in OpenIDEA. List them, follow their timeline, review the changes with comments on diff lines and pending reviews, and approve, merge, rebase, close or reopen them. The plugin also shows the current branch's merge request in the status bar and its unresolved threads in the editor. It checks out merge request branches, clones and shares projects, links to the current lines on GitLab and creates snippets. MIT; see `LICENSE`.
+GitLab merge request review in OpenIDEA, on gitlab.com or a self-hosted server. Review in the IDE's own diff viewer with the threads on their lines, see the current branch's open threads in the editor, and handle the rest — approvals, pipelines, merge, checkout, new merge requests — from the GitLab window. Built for large repositories and busy self-hosted servers. MIT; see `LICENSE` and `NOTICE`.
+
+Based on [aritti.gitlab](https://github.com/arnaud-ritti/openidea-plugins/tree/main/plugins/gitlab) by Arnaud Ritti.
+
+![Details of a merge request](../../docs/screenshots/details-discussion-dark.png)
 
 ## Requirements
 
-- OpenIDEA 0.1.54 or newer (plugin API 1.18).
+- OpenIDEA 0.1.61 or newer (plugin API 1.24).
 - A gitlab.com account, or a self-hosted GitLab served over HTTPS.
 - A personal access token with the `api` and `read_user` scopes.
-- A project with a git remote on that server (`https://`, `ssh://` or `git@gitlab.com:`). When several remotes point there, `origin` wins.
+- A project with a git remote on that server (`https://`, `ssh://` or `git@host:`). When several remotes point there, `origin` wins.
 - `git` on the `PATH` for checkout, worktrees, clone and Share Project.
-- Optional: `glab` 1.x, authenticated on its own, for **Follow Job Log (glab)** and **GitLab: Check Out Merge Request Source (glab)…**.
+- Optional: `glab` 1.x, signed in on its own, for **Follow Job Log (glab)** and **GitLab: Check Out Merge Request Source (glab)…**.
 
 ## Quick start
 
-1. Install the plugin ([how](../../README.md#install-a-plugin)).
+1. Install the plugin: Settings › Plugins › Marketplace, search for **Better GitLab**.
 2. **gitlab.com:** skip to step 4.
-3. **Self-hosted GitLab** (do this before making the token, so the token page opens on your server):
-   1. Settings › Plugins › GitLab › **Permissions**: allow `net:setting:server`.
-   2. Settings › Plugins › GitLab: set **GitLab server** to its HTTPS URL, for example `https://gitlab.example.com`, and click **Allow** when OpenIDEA asks to approve the host. (Server already set? Click **Approve** next to the host under **Permissions**.)
+3. **Self-hosted GitLab** (before making the token, so the token page opens on your server):
+   1. Settings › Plugins › Better GitLab › **Permissions**: allow `net:setting:server`.
+   2. Settings › Plugins › Better GitLab: set **GitLab server** to its HTTPS URL, for example `https://gitlab.example.com`, and click **Allow** when OpenIDEA asks to approve the host. (Server already set? Click **Approve** next to the host under **Permissions**.)
 4. Run **GitLab: Create Access Token** (or click **Create Access Token** in the GitLab tool window). GitLab's token page opens with the name `OpenIDEA GitLab` and the `api` and `read_user` scopes filled in.
-5. Paste the token into Settings › Plugins › GitLab › **GitLab personal access token**.
-6. Optional permissions, in Settings › Plugins › GitLab › **Permissions**: `events` (status bar and threads in the editor), `process:git` (checkout, worktrees, clone) and `project.read` (jump to lines, child repositories).
-7. Open the **GitLab** tool window (left). Your merge requests appear. A self-hosted server asks once whether to send your token there. Select a merge request to see it in **Details**.
+5. Paste the token into Settings › Plugins › Better GitLab › **GitLab personal access token**.
+6. Optional permissions, in Settings › Plugins › Better GitLab › **Permissions**: `events` (status bar and threads in the editor), `process:git` (checkout, worktrees, clone) and `project.read` (jump to lines, child repositories).
+7. Open the **GitLab** tool window (left). Your merge requests appear. A self-hosted server asks once whether to send your token there. Double-click a merge request to open it in **Details**.
 
 If the window shows a message instead of merge requests, it names the setting or permission to change. See [Troubleshooting](#troubleshooting).
 
+### Coming from aritti.gitlab
+
+Better GitLab has its own id (`gleisdreieck.better-gitlab`), so OpenIDEA keeps its settings, token and permissions apart: enter the server, the token and the permissions once more (the Quick start above). A plugin can't read another plugin's settings or secrets, so they can't be imported. Uninstall aritti.gitlab afterwards, so the two don't both show a GitLab window and status bar item.
+
 ## How it works
 
-- The **GitLab** tool window asks GitLab when you open it, click **Refresh**, change the filter or select a merge request. Nothing polls in the background.
+- The **GitLab** window shows the list and Details at once from a cache and then updates them in the background; the background update also prepares Details of the list's first 10 merge requests and of the current branch's one. Nothing polls while the window is closed.
 - The status bar item and the threads in the editor come from one lookup of the current branch's merge request. It runs after a repository change when the branch, its upstream or its commit changed, and at most every 5 minutes otherwise. Opening and saving files never triggers it. After a failure it waits a minute.
-- The list shows the 100 newest merge requests for the filter; **Filter** and search narrow it.
-- Long loads show progress in the IDE's status bar. The plugin works on one thing at a time: while a slow GitLab server answers, the plugin's own gutter markers and actions wait. Typing and the rest of the IDE don't.
+- Every network or git call runs as a task with progress, never in an editor provider; large repositories don't slow the editor down.
 
 ## Features
 
@@ -123,13 +130,30 @@ Descriptions, comments and diff comments render CommonMark: tables, task lists, 
 - `$math$`, `$$math$$` and ` ```math ` blocks show as labelled source, not rendered.
 - Large inputs are visibly truncated.
 
+### Review in the diff viewer
+
+The review happens in the IDE's own diff viewer, as for a GitHub pull request:
+
+- The **GitLab Changes** tool window (left) shows the changed files of the merge request selected in the GitLab window as a tree, with each file's unresolved threads (*2 unresolved*). **Details › Changes** shows the same tree. Selecting a file previews its diff; double-clicking (or Enter) opens it in a diff tab named `!iid path @ commit`.
+- The diff shows the merge request's threads on their lines, and your pending review comments. Comment on a line or a range, reply to a thread, resolve or unresolve it there.
+- Comments and replies go to your pending review while **Add to review** is on (the choice you made last in Details); otherwise they're posted at once. **Submit review** in Details publishes them.
+- A diff opened on an older commit refuses new comments and says so: open the file again.
+- In **Details › Discussion**, a thread's `path:line` opens the file's review diff; the file icon next to it opens the local file at that line instead.
+- Comments in the diff viewer are plain text (the viewer doesn't render Markdown); Details › Discussion shows them rendered.
+
+![Changes and a review diff](../../docs/screenshots/details-overview-dark.png)
+
+### Review mode in the editor
+
+When the checked-out branch has an open merge request, its unresolved threads show at the end of their lines in open files: `💬 bob: Why is this needed? (1 reply)`. Hovering shows the whole conversation, rendered, with **Open in Diff** (reply and resolve there) and **Resolve**. A gutter marker sits on the same line. Turn it off with **Show the current branch's unresolved merge request threads in the editor**.
+
 ### Work with the current branch
 
 When the branch's upstream is on a GitLab remote, the status bar shows `!iid on <branch>` for its open merge request. Forks are skipped. Click it for a menu: **Show Merge Request** selects it in **Details**, **Open Merge Request on GitLab** opens its page, and **Open Pipeline on GitLab** appears when GitLab reported its latest pipeline.
 
 A branch other than the default branch with no open merge request shows **GitLab: Create Merge Request** instead. After a repository change the plugin asks GitLab again only when the branch, its upstream or its commit changed; otherwise it asks again at most every 5 minutes. Opening or saving files doesn't trigger a lookup. After a failed lookup (no network, host not approved, token rejected) it waits a minute and logs the reason once.
 
-With **Show the current branch's unresolved merge request threads in the editor** on, unresolved threads appear in open files. Each shows as a gutter marker and an `Info` problem (source `GitLab`) on its line, new side. They're hidden while the local branch is behind its upstream.
+Its unresolved threads show in the editor (see [Review mode in the editor](#review-mode-in-the-editor)); they're hidden while the local branch is behind its upstream.
 
 ### Apply a review suggestion
 
@@ -184,7 +208,7 @@ The **Projects** tab lists the projects you're a member of, most recently active
 
 ### Use two accounts
 
-Settings › Plugins › GitLab has two tokens: **GitLab personal access token** and **Secondary GitLab.com personal access token**. **GitLab.com account slot** picks which one to use. Switching clears the old account's cached data. Finish or clear an unsent comment before switching; switching back lets you finish it.
+Settings › Plugins › Better GitLab has two tokens: **GitLab personal access token** and **Secondary GitLab.com personal access token**. **GitLab.com account slot** picks which one to use. Switching clears the old account's cached data. Finish or clear an unsent comment before switching; switching back lets you finish it.
 
 ### Edit GitLab CI files
 
@@ -227,6 +251,8 @@ Find them in Search Everywhere › Actions (⇧⇧) under **GitLab**; bind keys 
 | **GitLab: Share Project** | Creates a GitLab project and pushes this repository to it. Needs a commit, a checked-out branch and no GitLab remote yet. | Tool window button, when there is no GitLab remote |
 | **GitLab: Show Current Branch's Merge Request** | Selects the current branch's merge request (also in the status bar item's menu). | — |
 | **GitLab: Next Unresolved Thread** / **GitLab: Previous Unresolved Thread** | Shows **Discussion** of the selected merge request and moves to the next or previous unresolved thread. | Alt+↓ / Alt+↑ in **Discussion** |
+| **GitLab: Open Thread in Diff** | Opens a thread of the current branch's (or the selected) merge request in its review diff. | Editor hover card **Open in Diff** |
+| **GitLab: Resolve Thread** | Resolves a thread of the current branch's merge request. | Editor hover card **Resolve** |
 | **GitLab: Check Out Merge Request Branch** | Fetches only the selected merge request's branch and switches to it; asks to stash local changes; offers a worktree that already has the branch. | Merge Requests row context menu **Check Out Branch**, Details button **Check Out Branch** |
 | **GitLab: Open Merge Request in Worktree** | Adds a detached worktree for the merge request in a sibling folder. | — |
 | **GitLab: Open Existing Merge Request Worktree** | Opens a local worktree that matches the merge request's head, in a new window. Creates nothing. | Details › **More…** |
@@ -242,7 +268,7 @@ Editor quick fix (⌥⏎): **GitLab: Apply suggestion**.
 
 ## Settings
 
-Settings › Plugins › GitLab.
+Settings › Plugins › Better GitLab.
 
 | Setting | Key | Default | What it changes |
 |---|---|---|---|
@@ -263,7 +289,7 @@ Settings › Plugins › GitLab.
 
 ## Permissions
 
-Optional permissions are off until you allow them in Settings › Plugins › GitLab.
+Optional permissions are off until you allow them in Settings › Plugins › Better GitLab.
 
 | Permission | Used for | Without it |
 |---|---|---|
@@ -281,17 +307,17 @@ The token is added to requests by the IDE; the plugin never reads it ([how token
 
 | Problem | What to do |
 |---|---|
-| "No GitLab access token yet…" | Self-hosted GitLab: set **GitLab server** first, so the token page opens on your server. Then run **GitLab: Create Access Token** and paste the token in Settings › Plugins › GitLab. |
+| "No GitLab access token yet…" | Self-hosted GitLab: set **GitLab server** first, so the token page opens on your server. Then run **GitLab: Create Access Token** and paste the token in Settings › Plugins › Better GitLab. |
 | "The remote origin is on …, but the GitLab server setting is …" | The repository's remote is on another host than **GitLab server**. If that host is your GitLab, set **GitLab server** to its HTTPS URL. |
 | "GitLab rejected the access token." (401) | The token is wrong, expired or missing `api` / `read_user`. Make a new one. Check **GitLab.com account slot** points at the token you set. |
 | "The repository has no remote on the configured GitLab server…" | Click **Share Project on GitLab…** to publish it, add a remote on your GitLab server, or set **GitLab server** to match your remote. Plain-HTTP servers aren't supported. |
 | A self-hosted server isn't used | The value must be an HTTPS URL; anything else is reported as an error, and nothing falls back to gitlab.com. |
 | "GitLab server must be a valid HTTPS URL…" | Set **GitLab server** to the HTTPS URL of a self-hosted server, or clear it to use gitlab.com. Plain HTTP and other values are refused. |
-| "OpenIDEA has not allowed the GitLab plugin to connect to … yet" or "permission denied: net:… is not granted" | In Settings › Plugins › GitLab, under **Permissions**, allow `net:setting:server` and click **Approve** next to your server's host. |
+| "OpenIDEA has not allowed the GitLab plugin to connect to … yet" or "permission denied: net:… is not granted" | In Settings › Plugins › Better GitLab, under **Permissions**, allow `net:setting:server` and click **Approve** next to your server's host. |
 | "Token not sent to … yet" | Open the GitLab window or run a GitLab command, and confirm sending the token to your server. |
-| "Checking out a branch needs the process:git permission. Allow it in Settings › Plugins › GitLab." (or "Adding a worktree needs…") | Allow `process:git`. |
+| "Checking out a branch needs the process:git permission. Allow it in Settings › Plugins › Better GitLab." (or "Adding a worktree needs…") | Allow `process:git`. |
 | "… needs GitLab CLI glab 1.x (found …)" | Install glab 1.x, sign in with `glab auth login`, and allow `process:glab`. |
-| "The commit list is off" / "The pipeline view is off" | Turn on `commitsView` / `pipelineView` in Settings › Plugins › GitLab. |
+| "The commit list is off" / "The pipeline view is off" | Turn on `commitsView` / `pipelineView` in Settings › Plugins › Better GitLab. |
 | "Select a merge request in the GitLab window." | Select one in the **Merge Requests** tab first. |
 | "This workspace has several GitLab repositories…" | Click **Repository** in the **Merge Requests** tab and pick one. |
 | "The selected merge request belongs to another workspace repository…" | Open that repository's folder in its own window to check out, add worktrees or create merge requests. |
@@ -329,7 +355,7 @@ More: [repository troubleshooting](../../README.md#troubleshooting).
 - REST API under `https://gitlab.com/api/v4` (or `<server>/api/v4`). `https://gitlab.com/api/graphql` is used for Mark as Draft / Mark as Ready.
 - The IDE puts the token in the `Authorization` header; the plugin only gets secret placeholders.
 - A self-hosted server uses `net:setting:server`: OpenIDEA derives the host from **GitLab server** and asks you to approve it when you apply the value; changing the value needs a new approval, and clearing it drops the approval. `net:ask` remains as a fallback for commands. Both are revocable under Settings › Plugins.
-- `net:setting:server` needs plugin API 1.18, so this version requires OpenIDEA 0.1.54 or newer.
+- The review diffs and the GitLab Changes tool window need plugin API 1.24 (OpenIDEA 0.1.61).
 - Lists are read page by page: merge requests 50 per page, projects 100 per page, up to 10 pages each. All the lists of one command or refresh share a 35 s budget; lists after it are partial or empty.
 - Background lookups (the current branch's merge request) share 3 s for all their requests, because the IDE stops an event handler after 5 s.
 
@@ -398,7 +424,8 @@ The reader is a line scanner, not a YAML parser: unusual shapes are skipped. Che
 ## Development
 
 ```sh
+cd plugins/better-gitlab
 cargo test
-openidea-plugin build
-openidea-plugin link
+openidea-plugin build          # cargo build --release --target wasm32-wasip2, then check
+python3 ../../scripts/sync-plugin-ui.py   # after changing crates/ui-kit/web or src/ui_*.json
 ```

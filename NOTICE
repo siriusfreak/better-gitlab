@@ -1,0 +1,23 @@
+Better GitLab
+Copyright (c) 2026 gleisdreieck contributors
+
+This plugin is based on aritti.gitlab by Arnaud Ritti
+(https://github.com/arnaud-ritti/openidea-plugins, plugins/gitlab and crates/ui-kit),
+MIT License, Copyright (c) 2026 Arnaud Ritti. Its fixes and additions in
+https://github.com/siriusfreak/aritti-openidea-plugins are included.
+
+It includes third-party material:
+
+- JetBrains icons (https://github.com/JetBrains/icons), Apache License 2.0,
+  Copyright JetBrains s.r.o. Pinned revision and SHA-256 hashes:
+  crates/ui-kit/vendor/jetbrains-icons/SOURCE.json. The generated
+  web/resources/icons.js contains these SVGs unchanged.
+- OpenIDEA icons (https://github.com/l0ng-ai/openidea, v0.1.40), Apache License
+  2.0. Pinned sources: crates/ui-kit/vendor/openidea-icons/SOURCE.json. The
+  generated web/resources/native-icons.js contains these SVGs unchanged.
+- Inter and JetBrains Mono fonts (web/resources/fonts), SIL Open Font License 1.1.
+- The OpenIDEA plugin SDK (openidea-plugin crate, a build dependency),
+  Apache License 2.0.
+
+No code was copied from other OpenIDEA plugins. The features listed in
+docs/feature-matrix.md as inspired by other plugins were implemented anew.

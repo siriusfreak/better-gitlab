@@ -89,7 +89,7 @@ impl GitLab {
 
         let status = match clone_directory(ctx) {
             Some(dir) => format!("Double-click a project to clone it into {dir}"),
-            None => "Set the clone directory under Settings › Plugins › GitLab".into(),
+            None => "Set the clone directory under Settings › Plugins › Better GitLab".into(),
         };
 
         Ok(View::new(Body::List(items)).button(refresh).status(&status))

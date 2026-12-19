@@ -713,7 +713,7 @@ fn check_out_without_git_says_so() {
 
     plugin.handle(DETAILS, ViewEvent::Button("checkout".into()), &host.invocation()).unwrap();
 
-    assert_eq!(plugin.status.as_deref(), Some("Checking out a branch needs the process:git permission. Allow it in Settings › Plugins › GitLab."));
+    assert_eq!(plugin.status.as_deref(), Some("Checking out a branch needs the process:git permission. Allow it in Settings › Plugins › Better GitLab."));
 }
 
 #[test]
@@ -935,7 +935,7 @@ fn copy_link_without_clipboard_notifies() {
 
     assert_eq!(
         host.notifications()[0].body,
-        "Copying the link needs the clipboard permission. Allow it in Settings › Plugins › GitLab.\nhttps://gitlab.com/g/p/-/blob/abc123/a.rs#L1"
+        "Copying the link needs the clipboard permission. Allow it in Settings › Plugins › Better GitLab.\nhttps://gitlab.com/g/p/-/blob/abc123/a.rs#L1"
     );
 }
 
@@ -1000,7 +1000,7 @@ fn file_changed_at_c1(args: &[String], _: Option<&str>) -> Result<ProcessOutput,
 }
 
 fn changes_html(plugin: &mut GitLab, host: &MockHost) -> String {
-    let view = changes_view(plugin, &host).unwrap();
+    let view = changes_view(plugin, host).unwrap();
     let Body::Html(html) = view.body else { panic!("{view:?}") };
 
     html
@@ -1529,7 +1529,7 @@ mod ci_tests {
         let host = setup();
         host.add_file("/project/docker-compose.yml", "a:\n  needs: [ghost]\n");
         GitLab::default().handle_events(&[Event::FileSaved("/project/docker-compose.yml".into())], &host.invocation());
-        assert!(host.diagnostics().get("/project/docker-compose.yml").is_none());
+        assert!(!host.diagnostics().contains_key("/project/docker-compose.yml"));
     }
 
     #[test]
@@ -2499,12 +2499,12 @@ mod commit_tests {
 
     fn on_mr(host: &MockHost) -> GitLab {
         let mut plugin = selected(host);
-        render_in(&mut plugin, Section::Commits, &host);
+        render_in(&mut plugin, Section::Commits, host);
         plugin
     }
 
     fn pick(plugin: &mut GitLab, host: &MockHost, key: &str) {
-        handle_in(plugin, Section::Commits, ViewEvent::Activate(key.into()), &host);
+        handle_in(plugin, Section::Commits, ViewEvent::Activate(key.into()), host);
     }
 
     fn commit_requests(host: &MockHost) -> Vec<String> {
@@ -2714,17 +2714,17 @@ mod pipeline_tests {
 
     fn on_mr(host: &MockHost) -> GitLab {
         let mut plugin = selected(host);
-        render_in(&mut plugin, Section::Pipelines, &host);
+        render_in(&mut plugin, Section::Pipelines, host);
         plugin
     }
 
     fn pick(plugin: &mut GitLab, host: &MockHost, key: &str) {
-        handle_in(plugin, Section::Pipelines, ViewEvent::Select(key.into()), &host);
+        handle_in(plugin, Section::Pipelines, ViewEvent::Select(key.into()), host);
     }
 
     fn click(plugin: &mut GitLab, host: &MockHost, id: &str) -> View {
-        handle_in(plugin, Section::Pipelines, ViewEvent::Button(id.into()), &host);
-        render_in(plugin, Section::Pipelines, &host)
+        handle_in(plugin, Section::Pipelines, ViewEvent::Button(id.into()), host);
+        render_in(plugin, Section::Pipelines, host)
     }
 
     fn rows(view: &View) -> Vec<(&str, Option<&str>, &str, Option<&str>)> {
@@ -3019,7 +3019,7 @@ fn typed_filters_are_added_to_the_quick_filter_and_cleared() {
     plugin.handle(LIST, ViewEvent::Button("filter".into()), &host.invocation()).unwrap();
     let view = plugin.render(LIST, None, &host.invocation()).unwrap();
 
-    let list = host.requests().into_iter().filter(|r| r.url.contains("merge_requests?")).last().unwrap();
+    let list = host.requests().into_iter().rfind(|r| r.url.contains("merge_requests?")).unwrap();
     assert!(list.url.contains("state=opened&scope=assigned_to_me&labels=bug&search=parser%20x"), "{}", list.url);
     assert_eq!(label(&view, "filter"), "Assigned to me + 2 typed");
 
@@ -4489,7 +4489,7 @@ mod source_cli_checkout {
         h.on_fetch(|r|if r.url.split('?').next()==Some("https://gitlab.com/api/v4/projects/g%2Fp/merge_requests/7") {ok(&MR.replace("\"source_project_id\": 5","\"source_project_id\": 9").replace("\"abc123\"",&format!("\"{SHA}\"")))}else{gitlab(r)});
         let mut p=selected(&h);h.answer_next_prompt(Some(&["ok"]));
         let error=p.checkout_source_cli(&h.invocation()).unwrap_err().to_string();
-        assert!(error.contains("needs the process:glab permission"),"{error}");assert!(error.contains("Settings › Plugins › GitLab"),"{error}");
+        assert!(error.contains("needs the process:glab permission"),"{error}");assert!(error.contains("Settings › Plugins › Better GitLab"),"{error}");
     }
     #[test]
     fn canceled_review_never_probes_or_launches_cli(){let(h,mut p)=prepared();h.answer_next_prompt(None);p.checkout_source_cli(&h.invocation()).unwrap();assert!(h.process_runs().is_empty());assert!(h.terminals().is_empty());}
@@ -4907,7 +4907,7 @@ mod first_run {
         assert_eq!(
             text,
             "The remote origin is on gitlab.example.com, but the GitLab server setting is gitlab.com. \
-If gitlab.example.com is your GitLab, set GitLab server to https://gitlab.example.com in Settings › Plugins › GitLab."
+If gitlab.example.com is your GitLab, set GitLab server to https://gitlab.example.com in Settings › Plugins › Better GitLab."
         );
 
         host.set_vcs_remotes(&[("origin", "git@github.com:x/y.git")]);
@@ -5624,5 +5624,45 @@ mod review_diffs {
         assert_eq!(review.threads[0].comments[0].body, "Why?");
         assert_eq!(review.threads[1].id, "draft:9");
         assert!(!review.threads[1].can_reply);
+    }
+}
+
+/// Made-up data for the screenshot of Details › Changes (`cargo test dump_changes_tree -- --ignored`).
+#[test]
+#[ignore]
+fn dump_changes_tree() {
+    let host = setup();
+    host.on_fetch(|req| {
+        if req.url.contains("/diffs") {
+            let files = ["src/config/cache.rs", "src/config/paths.rs", "src/config/mod.rs", "tests/cache_test.rs", "docs/caching.md"];
+            let list: Vec<String> = files.iter().enumerate().map(|(i, f)| format!(r#"{{"old_path": "{f}", "new_path": "{f}", "diff": "@@ -1 +1 @@\n-a\n+b\n", "new_file": {}}}"#, i == 3)).collect();
+            return ok(&format!("[{}]", list.join(",")));
+        }
+        if req.url.contains("/discussions") {
+            return ok(&DISCUSSIONS.replace("src/a.rs", "src/config/cache.rs"));
+        }
+        gitlab(req)
+    });
+    let mut plugin = GitLab::default();
+    plugin.handle(LIST, ViewEvent::Select("mr:7".into()), &host.invocation()).unwrap();
+    ui_kit::web::reveal_view(DETAILS, include_str!("ui_config.json")).unwrap();
+    storage::set(sections::SECTION_KEY, "changes").unwrap();
+    let message = serde_json::json!({"channel":"ui-kit","sequence":1,"targetView":DETAILS,"frameId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","project":"/project","op":"render"}).to_string();
+    plugin.handle(DETAILS, ViewEvent::Message(message), &host.invocation()).unwrap();
+    std::fs::write("/tmp/oip-tools/changes-tree.json", &host.view_messages().last().unwrap().1).unwrap();
+}
+
+/// Models of the other web views for the WebKit check (`cargo test dump_other_views -- --ignored`).
+#[test]
+#[ignore]
+fn dump_other_views() {
+    let host = setup();
+    host.on_process("git", git_ok);
+    let mut plugin = GitLab::default();
+    for view in ["gitlab-projects", "new-merge-request", "merge-requests"] {
+        ui_kit::web::reveal_view(view, include_str!("ui_config.json")).unwrap();
+        let message = serde_json::json!({"channel":"ui-kit","sequence":1,"targetView":view,"frameId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","project":"/project","op":"render"}).to_string();
+        plugin.handle(LIST, ViewEvent::Message(message), &host.invocation()).unwrap();
+        std::fs::write(format!("/tmp/oip-tools/view-{view}.json"), &host.view_messages().last().unwrap().1).unwrap();
     }
 }

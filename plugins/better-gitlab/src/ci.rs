@@ -230,11 +230,10 @@ fn block_items(sub: &[Ln]) -> Vec<Item> {
             let start = l.start + 1 + (after.len() - after.trim_start().len());
             let head = strip_comment(after.trim_start());
             items.push(Item { head: start..start + head.len(), tail: Vec::new() });
-        } else if l.indent > dash_indent {
-            if let Some(item) = items.last_mut() {
+        } else if l.indent > dash_indent
+            && let Some(item) = items.last_mut() {
                 item.tail.push(l.start..l.start + strip_comment(l.text).len());
             }
-        }
     }
 
     items
@@ -328,8 +327,8 @@ fn parse_job(text: &str, name: &str, name_range: Range<usize>, sub: &[Ln]) -> Jo
     let mut k = 0;
     while k < sub.len() {
         let end = block_end(sub, k);
-        if sub[k].indent == child_indent {
-            if let Some((key, value_start)) = split_key(sub[k].text) {
+        if sub[k].indent == child_indent
+            && let Some((key, value_start)) = split_key(sub[k].text) {
                 let rest = value(&sub[k], value_start);
                 let body = &sub[k + 1..end];
 
@@ -342,7 +341,6 @@ fn parse_job(text: &str, name: &str, name_range: Range<usize>, sub: &[Ln]) -> Jo
                     _ => {}
                 }
             }
-        }
         k = end;
     }
 
@@ -356,8 +354,8 @@ pub fn parse(text: &str) -> CiFile {
 
     while i < ls.len() {
         let end = block_end(&ls, i);
-        if ls[i].indent == 0 {
-            if let Some((key, value_start)) = split_key(ls[i].text) {
+        if ls[i].indent == 0
+            && let Some((key, value_start)) = split_key(ls[i].text) {
                 let name = &ls[i].text[key.clone()];
                 let rest = value(&ls[i], value_start);
                 let body = &ls[i + 1..end];
@@ -379,7 +377,6 @@ pub fn parse(text: &str) -> CiFile {
                     }
                 }
             }
-        }
         i = end;
     }
 
@@ -510,12 +507,11 @@ pub fn check(file: &CiFile) -> Vec<Finding> {
             }
         }
 
-        if let (Some(stage), Some(known)) = (&job.stage, &stages) {
-            if !known.contains(stage.name.as_str()) {
+        if let (Some(stage), Some(known)) = (&job.stage, &stages)
+            && !known.contains(stage.name.as_str()) {
                 let message = format!("Stage `{}` is not listed in `stages`", stage.name);
                 out.push(finding(&stage.range, "undefined-stage", message, Severity::Warning));
             }
-        }
 
         for line in &job.script {
             if let Some(range) = single_quoted_variable(&line.text) {

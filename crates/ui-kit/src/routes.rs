@@ -145,8 +145,8 @@ impl RouteList {
                 .to_string(),
             };
         }
-        if crate::web::is_rendering() && self.tree {
-            if let Body::Tree(items) = &view.body {
+        if crate::web::is_rendering() && self.tree
+            && let Body::Tree(items) = &view.body {
                 view.body = Body::Other {
                     kind: "tree".into(),
                     data: serde_json::json!({"items":items.iter().map(|item| {
@@ -160,7 +160,6 @@ impl RouteList {
                     }).collect::<Vec<_>>()}).to_string(),
                 };
             }
-        }
         view.status = Some(self.status_line(capped.len(), total));
         view.toolbar.push(Button::new(FILTER_BUTTON, "Filter\u{2026}").icon("filter"));
         if !self.filter.is_empty() {
@@ -346,7 +345,7 @@ fn write_http_file(route: &Route, base: &str, directory: Option<&str>, project: 
         return host::open_location(&path, 0, 0);
     }
 
-    let content = http_request(&route.method, &base, &route.path);
+    let content = http_request(&route.method, base, &route.path);
     let written = project.write_file(&path, &content);
     match written {
         Ok(()) => host::open_location(&path, 0, 0),

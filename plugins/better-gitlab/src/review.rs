@@ -828,7 +828,10 @@ impl GitLab {
                 });
                 set_viewed(&project, iid, &text("path"), sha)?;
 
-                return Ok(self.refresh_section(Section::Files));
+                return {
+                    self.refresh_section(Section::Files);
+                    Ok(())
+                };
             }
             _ => {}
         }

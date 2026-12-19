@@ -546,8 +546,9 @@
     const counts=body.kind === "tree" ? {visible:visible.filter(row=>!row.parent).length,total:rows.filter(row=>!row.parent).length} : {visible:visible.length,total:rows.length};
     // A view may name what it lists ("merge requests"); "resources" is the generic fallback.
     const noun=typeof state.model.countLabel === "string" && state.model.countLabel ? state.model.countLabel : null;
-    const count=noun ? (counts.visible === counts.total ? `${counts.total} ${noun}` : tr("shared.itemCount","{visible} of {total} {noun}",{...counts,noun})) : tr("shared.resourceCount","{visible} of {total} resources",counts);
-    setStatus(count+(body.totalRows>rows.length?" "+tr("shared.availableCount","({count} available)",{count:body.totalRows}):"")+(state.model.status?` · ${state.model.status}`:""),state.statusDelay);
+    // An empty label means the view's own status line says what it lists.
+    const count=state.model.countLabel === "" ? "" : noun ? (counts.visible === counts.total ? `${counts.total} ${noun}` : tr("shared.itemCount","{visible} of {total} {noun}",{...counts,noun})) : tr("shared.resourceCount","{visible} of {total} resources",counts);
+    setStatus(count+(body.totalRows>rows.length?" "+tr("shared.availableCount","({count} available)",{count:body.totalRows}):"")+(state.model.status?`${count ? " · " : ""}${state.model.status}`:""),state.statusDelay);
   }
   function inlineActionState(model) {
     const keys=Object.values(model?.fieldActions || {}).map(action=>action.button);

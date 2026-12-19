@@ -361,6 +361,21 @@ impl GitLab {
     }
 }
 
+/// Runs `glab version` and accepts any GitLab CLI 1.x (`glab 1.46.1` or the older `glab version 1.22.0`).
+pub(crate) fn require_glab_1x(ctx: &Invocation, feature: &str) -> Result<(), Error> {
+    let probe = ctx.project().ok_or(Error::Stale)?.run_process("glab", &["version".into()], None)
+        .map_err(|e| ui_kit::denied::map(e, feature, "process:glab", "Better GitLab"))?;
+    let version = probe.stdout.lines().find_map(|line| line.strip_prefix("glab "))
+        .map(|version| version.strip_prefix("version ").unwrap_or(version))
+        .and_then(|version| version.split_whitespace().next());
+    let is_1x = version.is_some_and(|version| version.starts_with("1.") && version.split('.').all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit())));
+    if probe.status != Some(0) || probe.stdout.len() > 4096 || !is_1x {
+        let found = version.map(|v| format!(" (found {v})")).unwrap_or_default();
+        return Err(format!("{feature} needs GitLab CLI glab 1.x{found}. Install it, sign in with glab auth login, then retry.").into());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -423,19 +438,4 @@ mod tests {
             assert_eq!(plugin.content_snapshots[&id].content, "original");
         }
     }
-}
-
-/// Runs `glab version` and accepts any GitLab CLI 1.x (`glab 1.46.1` or the older `glab version 1.22.0`).
-pub(crate) fn require_glab_1x(ctx: &Invocation, feature: &str) -> Result<(), Error> {
-    let probe = ctx.project().ok_or(Error::Stale)?.run_process("glab", &["version".into()], None)
-        .map_err(|e| ui_kit::denied::map(e, feature, "process:glab", "GitLab"))?;
-    let version = probe.stdout.lines().find_map(|line| line.strip_prefix("glab "))
-        .map(|version| version.strip_prefix("version ").unwrap_or(version))
-        .and_then(|version| version.split_whitespace().next());
-    let is_1x = version.is_some_and(|version| version.starts_with("1.") && version.split('.').all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit())));
-    if probe.status != Some(0) || probe.stdout.len() > 4096 || !is_1x {
-        let found = version.map(|v| format!(" (found {v})")).unwrap_or_default();
-        return Err(format!("{feature} needs GitLab CLI glab 1.x{found}. Install it, sign in with glab auth login, then retry.").into());
-    }
-    Ok(())
 }

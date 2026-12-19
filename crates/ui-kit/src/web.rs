@@ -139,11 +139,10 @@ impl Config {
         let stored = host::storage::get(&key);
         let selected = GROUP_SELECTIONS.with(|values| {
             let values = values.borrow();
-            if let Some(local) = values.get(&key) {
-                if stored.is_err() || (local.pending && stored.as_ref().ok() == Some(&local.observed)) {
+            if let Some(local) = values.get(&key)
+                && (stored.is_err() || (local.pending && stored.as_ref().ok() == Some(&local.observed))) {
                     return Some(local.selected.clone());
                 }
-            }
             stored.ok().flatten()
         });
         group.tabs.iter().find(|tab| Some(tab.id.as_str()) == selected.as_deref())

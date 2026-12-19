@@ -47,7 +47,7 @@ pub(crate) fn server_setting_error() -> Option<String> {
     if trimmed.is_empty() || plain_https_origin(trimmed) {
         return None;
     }
-    Some("GitLab server must be a valid HTTPS URL; plain HTTP and other values are not supported. Fix it in Settings › Plugins › GitLab.".into())
+    Some("GitLab server must be a valid HTTPS URL; plain HTTP and other values are not supported. Fix it in Settings › Plugins › Better GitLab.".into())
 }
 
 /// Opens the access-token page of the resolved server, refusing a misconfigured `server` setting first.
@@ -498,9 +498,9 @@ impl Drop for Interactive {
 pub(crate) fn host_not_allowed() -> String {
     let host = server_host();
     match server() == DEFAULT_SERVER {
-        true => ui_kit::denied::message("Reaching GitLab", "net:gitlab.com", "GitLab"),
+        true => ui_kit::denied::message("Reaching GitLab", "net:gitlab.com", "Better GitLab"),
         false => format!(
-            "OpenIDEA has not allowed the GitLab plugin to connect to {host} yet. In Settings › Plugins › GitLab, under Permissions, allow net:setting:server, then click Approve next to {host}."
+            "OpenIDEA has not allowed the GitLab plugin to connect to {host} yet. In Settings › Plugins › Better GitLab, under Permissions, allow net:setting:server, then click Approve next to {host}."
         ),
     }
 }
@@ -535,7 +535,7 @@ fn send(method: &str, url: String, body: Option<Value>) -> Result<Value, Error> 
     match response.status {
         200..=299 if text.trim().is_empty() => Ok(Value::Null),
         200..=299 => serde_json::from_str(&text).map_err(|e| Error::Failed(format!("Unexpected GitLab response: {e}"))),
-        401 => Err("GitLab rejected the access token. Check it in Settings › Plugins › GitLab.".into()),
+        401 => Err("GitLab rejected the access token. Check it in Settings › Plugins › Better GitLab.".into()),
         status => Err(Error::Failed(format!("GitLab returned {status}: {}", error_message(&text)).chars().take(200).collect())),
     }
 }
@@ -805,7 +805,7 @@ impl Project<'_> {
             200..=299 if response.body.len() > MAX_BYTES => Err("The file is too large for the diff viewer. Open it on GitLab.".into()),
             200..=299 => Ok(response.text()),
             404 => Ok(String::new()),
-            401 => Err("GitLab rejected the access token. Check it in Settings › Plugins › GitLab.".into()),
+            401 => Err("GitLab rejected the access token. Check it in Settings › Plugins › Better GitLab.".into()),
             status => Err(Error::Failed(format!("GitLab returned {status} for the file."))),
         }
     }
@@ -1269,7 +1269,7 @@ mod tests {
             host.set_setting("server", &format!("{value:?}"));
             let message = server_setting_error().unwrap_or_else(|| panic!("{value:?} must be reported"));
             assert!(message.contains("HTTPS"), "{value:?}: {message}");
-            assert!(message.contains("Settings › Plugins › GitLab"), "{value:?}: {message}");
+            assert!(message.contains("Settings › Plugins › Better GitLab"), "{value:?}: {message}");
         }
         for value in ["", "https://git.corp.test:8443/"] {
             host.set_setting("server", &format!("{value:?}"));

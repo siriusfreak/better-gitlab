@@ -35,9 +35,11 @@ thread_local! {
     /// File texts by (sha, path), the last few: a file stays open while it is reviewed.
     static TEXTS: RefCell<VecDeque<((String, String), String)>> = const { RefCell::new(VecDeque::new()) };
     /// The changes of a merge request at a head commit, too large for the storage cache maybe.
-    static CHANGES: RefCell<Option<(String, u64, String, Vec<FileDiff>)>> = const { RefCell::new(None) };
+    static CHANGES: RefCell<Option<KeptChanges>> = const { RefCell::new(None) };
 }
 const TEXTS_KEPT: usize = 24;
+/// (project, iid, head commit, files).
+type KeptChanges = (String, u64, String, Vec<FileDiff>);
 /// Review diffs per window the host allows (keys are reused per file and head commit).
 pub(crate) const KEY_PREFIX: &str = "gl";
 

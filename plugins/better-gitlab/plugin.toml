@@ -1,15 +1,12 @@
 id = "gleisdreieck.better-gitlab"
 name = "Better GitLab"
 version = "1.0.0"
-description = """GitLab merge requests in the IDE, on gitlab.com or a self-hosted server. List them with the IntelliJ quick filters and follow their timeline. Review the changes with comments on diff lines and pending reviews, then reply, resolve, approve, merge, rebase, close, reopen or mark as draft or ready. The status bar shows the current branch's merge request and the editor shows its unresolved threads. Also checks out merge request branches, clones and shares projects, opens or copies the GitLab link to the current lines, and creates snippets."""
-authors = ["Arnaud Ritti <arnaud.ritti@gmail.com>"]
-homepage = "https://github.com/arnaud-ritti/openidea-plugins/tree/main/plugins/gitlab"
+description = """GitLab merge request review in OpenIDEA, on gitlab.com or a self-hosted server. Review in the IDE's own diff viewer with the threads on their lines: comment, reply, resolve, and keep comments pending until you submit the review. The GitLab Changes tool window lists the changed files with their unresolved threads; the editor shows the current branch's open threads at the end of their lines. The GitLab window lists merge requests with filters (cached, so it opens at once), shows Details with approvals, pipeline and merge, the discussion, commits and pipelines with job logs, checks out branches in one step, and creates merge requests. Based on aritti.gitlab by Arnaud Ritti."""
+authors = ["gleisdreieck contributors", "Arnaud Ritti (aritti.gitlab)"]
+homepage = "https://github.com/siriusfreak/better-gitlab"
 license = "MIT"
 change-notes = """\
-Next release: Details is a merge request page with a header (state, pipeline, approvals and unresolved chips; Check out, Approve, Merge with squash and branch deletion in its menu, and ⋯), the rendered description, and Discussion with inline replies, Add to review, Resolve, emoji reactions, filters and next or previous unresolved thread, plus a review bar; Details and the list show at once from a cache and update in the background, which also prepares the first merge requests; large repositories no longer get the plugin stopped as crashed, and a self-hosted server is approved once in Settings (net:setting:server, OpenIDEA 0.1.54 or newer); a double click opens a merge request or a thread's line, Check Out Branch sits on list rows and in Details, and titles hide HTML comments. \
-0.5.0: status bar menu, Repository picker, More… in Details, token confirmation for self-hosted servers, many fixes. \
-0.3.0: commits, pipelines and job details with retry and cancel, snippet and merge request forms, self-hosted HTTPS servers. \
-0.2.0: Merge Request window sections, distinct window icons and plugin icon."""
+1.0.0: First release of Better GitLab, based on aritti.gitlab 0.5.0. Review in the IDE's diff viewer with threads on their lines (comment, reply, resolve, pending review); the GitLab Changes tool window and the Changes section list the files with unresolved threads; review mode shows the current branch's threads at the end of their lines with Open in Diff and Resolve; Details is a merge request page with checks, Check out, Approve, Merge and a discussion with inline replies; the list and Details open at once from a cache and update in the background; large repositories stay within the host's limits, and a self-hosted server is approved once in Settings."""
 categories = ["vcs"]
 icon = "icon.svg"
 engines.openidea = "^1.24"
@@ -31,7 +28,7 @@ icon = "icons/marker-thread.svg"
 
 [contributes.settings]
 schema = "settings.schema.json"
-title = "GitLab"
+title = "Better GitLab"
 
 [[contributes.providers]]
 kinds = ["line-markers", "code-actions"]

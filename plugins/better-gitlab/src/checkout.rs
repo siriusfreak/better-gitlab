@@ -92,7 +92,7 @@ impl GitLab {
         }
         let project = ctx.project().ok_or("No project is open.")?;
         let done = check_out(&project, &repo, &mr).map_err(|e| match e {
-            Error::Denied(_) => ui_kit::denied::message("Checking out a branch", "process:git", "GitLab").into(),
+            Error::Denied(_) => ui_kit::denied::message("Checking out a branch", "process:git", "Better GitLab").into(),
             e => e,
         })?;
         // The status bar and the threads in the editor follow the new branch.
