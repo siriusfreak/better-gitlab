@@ -797,11 +797,17 @@ impl GitLab {
             }
         }
 
+        let current_branch = repo.status.branch.clone().filter(|_| is_window_repository(&repo, ctx));
         let mut items = Vec::new();
         for mr in &self.list {
             let key = format!("mr:{}", mr.iid);
             let draft = if mr.draft { "Draft · " } else { "" };
-            let detail = format!("{draft}{} · {} → {}", mr.author.username, mr.source_branch, mr.target_branch);
+            // The merge request whose branch is checked out in this window says so.
+            let here = match current_branch.as_deref() == Some(branch::local_branch(mr).as_str()) {
+                true => "Checked out · ",
+                false => "",
+            };
+            let detail = format!("{here}{draft}{} · {} → {}", mr.author.username, mr.source_branch, mr.target_branch);
             let expanded = self.expanded.contains(&mr.iid) && self.threads.contains_key(&mr.iid);
             let item = TreeItem::new(&key, &format!("!{} {}", mr.iid, mr.title)).icon(merge_request_icon(mr)).detail(&detail);
             items.push(item.expandable(expanded));

@@ -15,6 +15,7 @@ First release of Better GitLab, based on aritti.gitlab 0.5.0 by Arnaud Ritti.
 - Overview with the rendered description, reviewers, assignees, labels and milestone; Discussion with inline replies (Ctrl/⌘+Enter), Add to review, Resolve, emoji reactions, filters and next/previous unresolved thread; a review bar to submit or discard pending comments.
 - The list and Details show at once from a cache (per server and account) and update in the background; the background update prepares Details of the list's first merge requests.
 - **Check Out Branch** on list rows, in Details and as a command: fetches only that branch, asks before stashing local changes, offers a worktree that already has the branch, works in single-branch clones.
+- The list marks the merge request whose branch is checked out (*Checked out*).
 - Double-click opens a merge request in Details, a thread at its line; thread titles hide HTML comments and Markdown markup.
 - New Merge Request tab with a create form (contributed upstream by Rodrigo N Bertin).
 

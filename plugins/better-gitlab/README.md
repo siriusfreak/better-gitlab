@@ -45,7 +45,7 @@ Better GitLab has its own id (`gleisdreieck.better-gitlab`), so OpenIDEA keeps i
 
 The **GitLab** tool window has three tabs: **Merge Requests**, **Details** and **Projects**. Commands select the tab they need.
 
-The **Merge Requests** tab lists the project's merge requests as `!iid title`, with author, branches and draft state.
+The **Merge Requests** tab lists the project's merge requests as `!iid title`, with author, branches and draft state; the one whose branch is checked out here says *Checked out*. Hover a row for its **Check Out Branch** button.
 
 - **Repository** picks which GitLab repository of the workspace the tab shows. See [Several repositories in one window](#several-repositories-in-one-window).
 - **Filter** cycles through the quick filters: Open, Include my changes, Need my review, Assigned to me (the default) and Closed. It can also pick an author, reviewer, label or text filter.

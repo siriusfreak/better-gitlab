@@ -5701,3 +5701,12 @@ mod change_rows {
         assert_eq!(flat.iter().find(|r| r.key == "file:src/a.rs").unwrap().detail.as_deref(), Some("src · 2 unresolved"));
     }
 }
+
+#[test]
+fn the_list_marks_the_merge_request_whose_branch_is_checked_out() {
+    let host = setup();
+    host.set_vcs_status(Some(status("feature")));
+    let view = GitLab::default().render(LIST, None, &host.invocation()).unwrap();
+    let Body::Tree(items) = &view.body else { panic!("{view:?}") };
+    assert!(items[0].detail.as_deref().unwrap().starts_with("Checked out · "), "{:?}", items[0].detail);
+}
