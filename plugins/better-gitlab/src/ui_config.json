@@ -1,0 +1,64 @@
+{
+  "title": "Better GitLab",
+  "views": {
+    "merge-requests": "Merge Requests",
+    "merge-request": "Details",
+    "gitlab-projects": "Projects",
+    "new-merge-request": "New Merge Request"
+  },
+  "actions": [
+    {
+      "view": "merge-requests",
+      "id": "checkout-merge-request",
+      "label": "Check Out Branch",
+      "kind": "mr",
+      "icon": "branch",
+      "inline": true
+    }
+  ],
+  "project_independent": false,
+  "project_bound_buttons": [],
+  "group": {
+    "primary": "merge-requests",
+    "tabs": [
+      {
+        "id": "merge-requests",
+        "label": "Merge Requests"
+      },
+      {
+        "id": "merge-request",
+        "label": "Details"
+      },
+      {
+        "id": "gitlab-projects",
+        "label": "Projects"
+      },
+      {
+        "id": "new-merge-request",
+        "label": "New Merge Request"
+      }
+    ]
+  },
+  "project_free_buttons": [
+    "new-token"
+  ],
+  "opaque_views": [
+    "merge-request",
+    "merge-requests"
+  ],
+  "activate_expandable": [
+    "merge-requests"
+  ],
+  "count_labels": {
+    "merge-requests": "merge requests",
+    "gitlab-projects": "projects"
+  },
+  "context_buttons": {
+    "merge-requests": [],
+    "merge-request": [
+      "pipeline-action:",
+      "timeline-reply"
+    ],
+    "gitlab-projects": []
+  }
+}

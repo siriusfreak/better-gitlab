@@ -1,0 +1,132 @@
+/* OpenIDEA Plugin UI Kit · Int reference: 13/16 type, 28px controls, 4px corners.
+ * Shared host colors remain overridable; the Inter render faces and source
+ * control drawings are packaged locally, with font licences alongside them.
+ * Hallmark · pre-emit critique: P4 H4 E4 S5 R5 V3 */
+@font-face{font-family:"Int UI Inter";src:url("./fonts/Inter.woff2") format("woff2");font-weight:100 500;font-style:normal;font-display:swap}
+@font-face{font-family:"Int UI Inter";src:url("./fonts/Inter-SemiBold.woff2") format("woff2");font-weight:600;font-style:normal;font-display:swap}
+@font-face{font-family:"Int UI Inter";src:url("./fonts/Inter-Bold.woff2") format("woff2");font-weight:700 900;font-style:normal;font-display:swap}
+@font-face{font-family:"Int UI Mono";src:url("./fonts/JetBrainsMono.woff2") format("woff2");font-weight:100 800;font-style:normal;font-display:swap}
+:root {
+  color-scheme: light;
+  --ui-ref-bg: #ffffff;
+  --ui-ref-panel: #f7f8fa;
+  --ui-ref-fg: #000000;
+  --ui-ref-muted: #6c707e;
+  --ui-ref-border: #c9ccd6;
+  --ui-ref-hover: #edf0f5;
+  --ui-ref-selected: #d4e2ff;
+  --ui-ref-accent: #3574f0;
+  --ui-ref-on-accent: #ffffff;
+  --ui-ref-danger: #db3b4b;
+  --ui-ref-warning: #c27d04;
+  --ui-ref-success: #208a3c;
+  --ui-ref-info: #315fbd;
+  --ui-bg: var(--openidea-bg, var(--ui-ref-bg));
+  --ui-panel: var(--openidea-bg-elevated, var(--ui-ref-panel));
+  --ui-ref-input: #ffffff;
+  --ui-input: var(--openidea-bg-input, var(--ui-ref-input));
+  --ui-fg: var(--openidea-fg, var(--ui-ref-fg));
+  --ui-strong: var(--openidea-fg-strong, var(--ui-fg));
+  --ui-muted: var(--openidea-fg-muted, var(--ui-ref-muted));
+  --ui-border: var(--openidea-border, var(--ui-ref-border));
+  --ui-hover: var(--openidea-bg-hover, var(--ui-ref-hover));
+  --ui-selected: var(--openidea-bg-selected, var(--ui-ref-selected));
+  --ui-accent: var(--openidea-accent, var(--ui-ref-accent));
+  --ui-on-accent: var(--openidea-fg-on-accent, var(--ui-ref-on-accent));
+  --ui-focus: var(--openidea-focus-ring, var(--ui-accent));
+  --ui-link: var(--openidea-link, var(--ui-ref-info));
+  --ui-danger: var(--openidea-danger, var(--ui-ref-danger));
+  --ui-warning: var(--openidea-warning, var(--ui-ref-warning));
+  --ui-success: var(--openidea-success, var(--ui-ref-success));
+  --ui-info: var(--openidea-info, var(--ui-ref-info));
+  --ui-font: var(--openidea-font-ui, "Int UI Inter"), "Int UI Inter", system-ui, sans-serif;
+  --ui-mono: var(--openidea-font-mono, "Int UI Mono"), "Int UI Mono", ui-monospace, monospace;
+  --ui-text: var(--openidea-font-size, 13px);
+  --ui-text-small: 12px;
+  --ui-leading: 1.2307692308;
+  --ui-space-1: 4px;
+  --ui-space-2: 8px;
+  --ui-space-3: 12px;
+  --ui-space-4: 16px;
+  --ui-space-6: 24px;
+  --ui-radius: 4px;
+  --ui-control-height: 28px;
+  --ui-duration: 120ms;
+  --ui-ease: ease-out;
+  /* Compatibility with existing hub and embedded views. */
+  --bg: var(--ui-bg); --fg: var(--ui-fg); --muted: var(--ui-muted);
+  --line: var(--ui-border); --input: var(--ui-input); --hover: var(--ui-hover);
+  --selected: var(--ui-selected); --focus: var(--ui-focus); --mono: var(--ui-mono);
+}
+:root[data-theme="dark"] {
+  --ui-ref-input: #2b2d30;
+  color-scheme: dark;
+  --ui-ref-bg: #1e1f22;
+  --ui-ref-panel: #2b2d30;
+  --ui-ref-fg: #dfe1e6;
+  --ui-ref-muted: #9da0a8;
+  --ui-ref-border: #4e5157;
+  --ui-ref-hover: #393b40;
+  --ui-ref-selected: #2e436e;
+  --ui-ref-accent: #3574f0;
+  --ui-ref-danger: #db5c5c;
+  --ui-ref-warning: #d6ae58;
+  --ui-ref-success: #57965c;
+  --ui-ref-info: #6b9bfa;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --ui-ref-input: #2b2d30;
+    color-scheme: dark;
+    --ui-ref-bg: #1e1f22; --ui-ref-panel: #2b2d30; --ui-ref-fg: #dfe1e5;
+    --ui-ref-muted: #a8adbd; --ui-ref-border: #5a5d63; --ui-ref-hover: #393b40;
+    --ui-ref-selected: #2e436e; --ui-ref-danger: #f18b91;
+    --ui-ref-warning: #e2bc6b; --ui-ref-success: #89c398; --ui-ref-info: #a0bfff;
+  }
+}
+@media (pointer: coarse) { :root { --ui-control-height: 44px; } }
+:root{--ui-tab-icon:url("./icons/tab-icon-light.svg");--ui-tab-close:url("./icons/tab-close-light.svg")}
+:root[data-theme="dark"]{--ui-tab-icon:url("./icons/tab-icon-dark.svg");--ui-tab-close:url("./icons/tab-close-dark.svg")}
+@media(prefers-color-scheme:dark){:root:not([data-theme]){--ui-tab-icon:url("./icons/tab-icon-dark.svg");--ui-tab-close:url("./icons/tab-close-dark.svg")}}
+@media (prefers-reduced-motion: reduce) { :root { --ui-duration: 0ms; } }
+:root{--ui-alert-icon:url("./icons/alert-light.svg");--ui-notification-icon:url("./icons/notification-light.svg")}
+:root[data-theme="dark"]{--ui-alert-icon:url("./icons/alert-dark.svg");--ui-notification-icon:url("./icons/notification-dark.svg")}
+@media(prefers-color-scheme:dark){:root:not([data-theme]){--ui-alert-icon:url("./icons/alert-dark.svg");--ui-notification-icon:url("./icons/notification-dark.svg")}}
+/* Measured component-state paints from the supplied Int file. Surfaces with a host
+   equivalent follow the IDE theme; tooltips (dark in light themes too) and scrollbars
+   have no host token and keep their measured paint. */
+:root{--ui-button-bg:var(--openidea-bg-input,#FFFFFF);--ui-button-hover:var(--openidea-bg-input,#FFFFFF);--ui-button-pressed:var(--openidea-bg-elevated,#F7F8FA);--ui-button-disabled:#EBECF0;--ui-disabled-fg:#A8ADBD;--ui-border-hover:#A8ADBD;--ui-border-pressed:#818594;--ui-primary-hover:#3369D6;--ui-primary-pressed:#315FBD;--ui-input-disabled:#F7F8FA;--ui-input-disabled-border:#DFE1E5;--ui-invalid-border:#FAD4D8;--ui-separator:#EBECF0;--ui-tooltip-bg:#27282E;--ui-tooltip-fg:#FFFFFF;--ui-popup-bg:var(--openidea-bg-elevated,#FFFFFF);--ui-popup-border:var(--openidea-border,#C9CCD6);--ui-shortcut-bg:#DFE1E5;--ui-scroll-thumb:#D9D9D9;--ui-scroll-hover:#7B7C7D;--ui-info-bg:#F5F8FE;--ui-info-border:#C2D6FC;--ui-error-bg:#FFF7F7;--ui-error-border:#FAD4D8;--ui-warning-bg:#FFFAEB;--ui-warning-border:#FED277;--ui-success-bg:#F2FCF3;--ui-success-border:#C5E6CC;--ui-segmented-bg:#F7F8FA;--ui-segmented-active:#FFFFFF;--ui-segmented-border:#C9CCD6;--ui-group-line:#EBECF0;--ui-chevron:url("./icons/chevron-light.svg");--ui-loader:url("./icons/loader-light.svg");--ui-popup-shadow:0 6px 20px #92929278;--ui-font-weight:500}
+:root[data-theme="dark"]{--ui-button-bg:transparent;--ui-button-hover:transparent;--ui-button-pressed:var(--openidea-bg-elevated,#2B2D30);--ui-button-disabled:#4E5157;--ui-disabled-fg:#6F737A;--ui-border-hover:#6F737A;--ui-border-pressed:#6F737A;--ui-primary-hover:#366ACF;--ui-primary-pressed:#375FAD;--ui-input-disabled:#2B2D30;--ui-input-disabled-border:#4E5157;--ui-invalid-border:#5E3838;--ui-separator:#393B40;--ui-tooltip-bg:#393B40;--ui-tooltip-fg:#FFFFFF;--ui-popup-bg:var(--openidea-bg-elevated,#2B2D30);--ui-popup-border:var(--openidea-border,#393B40);--ui-shortcut-bg:#4E5157;--ui-scroll-thumb:#48494B;--ui-scroll-hover:#595A5C;--ui-info-bg:#25324D;--ui-info-border:#35538F;--ui-error-bg:#402929;--ui-error-border:#5E3838;--ui-warning-bg:#3D3223;--ui-warning-border:#5E4D33;--ui-success-bg:#253627;--ui-success-border:#375239;--ui-segmented-bg:#2B2D30;--ui-segmented-active:#393B40;--ui-segmented-border:#6F737A;--ui-group-line:#393B40;--ui-chevron:url("./icons/chevron-dark.svg");--ui-loader:url("./icons/loader-dark.svg");--ui-popup-shadow:0 8px 32px #00000066}
+@media(prefers-color-scheme:dark){:root:not([data-theme]){--ui-button-bg:transparent;--ui-button-hover:transparent;--ui-button-pressed:var(--openidea-bg-elevated,#2B2D30);--ui-button-disabled:#4E5157;--ui-disabled-fg:#6F737A;--ui-border-hover:#6F737A;--ui-border-pressed:#6F737A;--ui-primary-hover:#366ACF;--ui-primary-pressed:#375FAD;--ui-input-disabled:#2B2D30;--ui-input-disabled-border:#4E5157;--ui-invalid-border:#5E3838;--ui-separator:#393B40;--ui-tooltip-bg:#393B40;--ui-tooltip-fg:#FFFFFF;--ui-popup-bg:var(--openidea-bg-elevated,#2B2D30);--ui-popup-border:var(--openidea-border,#393B40);--ui-shortcut-bg:#4E5157;--ui-scroll-thumb:#48494B;--ui-scroll-hover:#595A5C;--ui-info-bg:#25324D;--ui-info-border:#35538F;--ui-error-bg:#402929;--ui-error-border:#5E3838;--ui-warning-bg:#3D3223;--ui-warning-border:#5E4D33;--ui-success-bg:#253627;--ui-success-border:#375239;--ui-segmented-bg:#2B2D30;--ui-segmented-active:#393B40;--ui-segmented-border:#6F737A;--ui-group-line:#393B40;--ui-ref-fg:#DFE1E6;--ui-ref-muted:#9DA0A8;--ui-ref-border:#4E5157;--ui-ref-danger:#DB5C5C;--ui-ref-warning:#D6AE58;--ui-ref-success:#57965C;--ui-ref-info:#6B9BFA;--ui-chevron:url("./icons/chevron-dark.svg");--ui-loader:url("./icons/loader-dark.svg");--ui-popup-shadow:0 8px 32px #00000066}}
+:root{--ui-checkbox-unchecked-active:url("./icons/checkbox-light-unchecked-active.svg");--ui-checkbox-unchecked-hovered:url("./icons/checkbox-light-unchecked-hovered.svg");--ui-checkbox-unchecked-focused:url("./icons/checkbox-light-unchecked-focused.svg");--ui-checkbox-unchecked-invalid:url("./icons/checkbox-light-unchecked-invalid.svg");--ui-checkbox-unchecked-disabled:url("./icons/checkbox-light-unchecked-disabled.svg");--ui-checkbox-checked-active:url("./icons/checkbox-light-checked-active.svg");--ui-checkbox-checked-hovered:url("./icons/checkbox-light-checked-hovered.svg");--ui-checkbox-checked-focused:url("./icons/checkbox-light-checked-focused.svg");--ui-checkbox-checked-invalid:url("./icons/checkbox-light-checked-invalid.svg");--ui-checkbox-checked-disabled:url("./icons/checkbox-light-checked-disabled.svg");--ui-checkbox-indeterminate-active:url("./icons/checkbox-light-indeterminate-active.svg");--ui-checkbox-indeterminate-hovered:url("./icons/checkbox-light-indeterminate-hovered.svg");--ui-checkbox-indeterminate-focused:url("./icons/checkbox-light-indeterminate-focused.svg");--ui-checkbox-indeterminate-invalid:url("./icons/checkbox-light-indeterminate-invalid.svg");--ui-checkbox-indeterminate-disabled:url("./icons/checkbox-light-indeterminate-disabled.svg");--ui-radio-unchecked-active:url("./icons/radio-light-unchecked-active.svg");--ui-radio-unchecked-hovered:url("./icons/radio-light-unchecked-hovered.svg");--ui-radio-unchecked-focused:url("./icons/radio-light-unchecked-focused.svg");--ui-radio-unchecked-invalid:url("./icons/radio-light-unchecked-invalid.svg");--ui-radio-unchecked-disabled:url("./icons/radio-light-unchecked-disabled.svg");--ui-radio-checked-active:url("./icons/radio-light-checked-active.svg");--ui-radio-checked-hovered:url("./icons/radio-light-checked-hovered.svg");--ui-radio-checked-focused:url("./icons/radio-light-checked-focused.svg");--ui-radio-checked-invalid:url("./icons/radio-light-checked-invalid.svg");--ui-radio-checked-disabled:url("./icons/radio-light-checked-disabled.svg");--ui-toggle-on:url("./icons/toggle-light-on.svg");--ui-toggle-off:url("./icons/toggle-light-off.svg")}
+:root[data-theme="dark"]{--ui-checkbox-unchecked-active:url("./icons/checkbox-dark-unchecked-active.svg");--ui-checkbox-unchecked-hovered:url("./icons/checkbox-dark-unchecked-hovered.svg");--ui-checkbox-unchecked-focused:url("./icons/checkbox-dark-unchecked-focused.svg");--ui-checkbox-unchecked-invalid:url("./icons/checkbox-dark-unchecked-invalid.svg");--ui-checkbox-unchecked-disabled:url("./icons/checkbox-dark-unchecked-disabled.svg");--ui-checkbox-checked-active:url("./icons/checkbox-dark-checked-active.svg");--ui-checkbox-checked-hovered:url("./icons/checkbox-dark-checked-hovered.svg");--ui-checkbox-checked-focused:url("./icons/checkbox-dark-checked-focused.svg");--ui-checkbox-checked-invalid:url("./icons/checkbox-dark-checked-invalid.svg");--ui-checkbox-checked-disabled:url("./icons/checkbox-dark-checked-disabled.svg");--ui-checkbox-indeterminate-active:url("./icons/checkbox-dark-indeterminate-active.svg");--ui-checkbox-indeterminate-hovered:url("./icons/checkbox-dark-indeterminate-hovered.svg");--ui-checkbox-indeterminate-focused:url("./icons/checkbox-dark-indeterminate-focused.svg");--ui-checkbox-indeterminate-invalid:url("./icons/checkbox-dark-indeterminate-invalid.svg");--ui-checkbox-indeterminate-disabled:url("./icons/checkbox-dark-indeterminate-disabled.svg");--ui-radio-unchecked-active:url("./icons/radio-dark-unchecked-active.svg");--ui-radio-unchecked-hovered:url("./icons/radio-dark-unchecked-hovered.svg");--ui-radio-unchecked-focused:url("./icons/radio-dark-unchecked-focused.svg");--ui-radio-unchecked-invalid:url("./icons/radio-dark-unchecked-invalid.svg");--ui-radio-unchecked-disabled:url("./icons/radio-dark-unchecked-disabled.svg");--ui-radio-checked-active:url("./icons/radio-dark-checked-active.svg");--ui-radio-checked-hovered:url("./icons/radio-dark-checked-hovered.svg");--ui-radio-checked-focused:url("./icons/radio-dark-checked-focused.svg");--ui-radio-checked-invalid:url("./icons/radio-dark-checked-invalid.svg");--ui-radio-checked-disabled:url("./icons/radio-dark-checked-disabled.svg");--ui-toggle-on:url("./icons/toggle-dark-on.svg");--ui-toggle-off:url("./icons/toggle-dark-off.svg")}
+@media(prefers-color-scheme:dark){:root:not([data-theme]){--ui-checkbox-unchecked-active:url("./icons/checkbox-dark-unchecked-active.svg");--ui-checkbox-unchecked-hovered:url("./icons/checkbox-dark-unchecked-hovered.svg");--ui-checkbox-unchecked-focused:url("./icons/checkbox-dark-unchecked-focused.svg");--ui-checkbox-unchecked-invalid:url("./icons/checkbox-dark-unchecked-invalid.svg");--ui-checkbox-unchecked-disabled:url("./icons/checkbox-dark-unchecked-disabled.svg");--ui-checkbox-checked-active:url("./icons/checkbox-dark-checked-active.svg");--ui-checkbox-checked-hovered:url("./icons/checkbox-dark-checked-hovered.svg");--ui-checkbox-checked-focused:url("./icons/checkbox-dark-checked-focused.svg");--ui-checkbox-checked-invalid:url("./icons/checkbox-dark-checked-invalid.svg");--ui-checkbox-checked-disabled:url("./icons/checkbox-dark-checked-disabled.svg");--ui-checkbox-indeterminate-active:url("./icons/checkbox-dark-indeterminate-active.svg");--ui-checkbox-indeterminate-hovered:url("./icons/checkbox-dark-indeterminate-hovered.svg");--ui-checkbox-indeterminate-focused:url("./icons/checkbox-dark-indeterminate-focused.svg");--ui-checkbox-indeterminate-invalid:url("./icons/checkbox-dark-indeterminate-invalid.svg");--ui-checkbox-indeterminate-disabled:url("./icons/checkbox-dark-indeterminate-disabled.svg");--ui-radio-unchecked-active:url("./icons/radio-dark-unchecked-active.svg");--ui-radio-unchecked-hovered:url("./icons/radio-dark-unchecked-hovered.svg");--ui-radio-unchecked-focused:url("./icons/radio-dark-unchecked-focused.svg");--ui-radio-unchecked-invalid:url("./icons/radio-dark-unchecked-invalid.svg");--ui-radio-unchecked-disabled:url("./icons/radio-dark-unchecked-disabled.svg");--ui-radio-checked-active:url("./icons/radio-dark-checked-active.svg");--ui-radio-checked-hovered:url("./icons/radio-dark-checked-hovered.svg");--ui-radio-checked-focused:url("./icons/radio-dark-checked-focused.svg");--ui-radio-checked-invalid:url("./icons/radio-dark-checked-invalid.svg");--ui-radio-checked-disabled:url("./icons/radio-dark-checked-disabled.svg");--ui-toggle-on:url("./icons/toggle-dark-on.svg");--ui-toggle-off:url("./icons/toggle-dark-off.svg")}}
+
+/* Source paints for audited search, progress and editor tooltip variants. */
+:root{--ui-search-icon:url("./icons/search-light.svg");--ui-tree-node-icon:url("./icons/tree-node-light.svg");--ui-external-icon:url("./icons/external-light.svg");--ui-progress-track:#DFE1E5;--ui-editor-error-bg:#FFF2F3;--ui-editor-error-border:#F2B6BB;--ui-editor-info-bg:#FFFFFF;--ui-editor-info-border:#C9CCD6;--ui-editor-warning-bg:#FFF6DE;--ui-editor-warning-border:#FED277;--ui-editor-success-bg:#F2FCF3;--ui-editor-success-border:#AFDBB8;}
+:root[data-theme="dark"]{--ui-search-icon:url("./icons/search-dark.svg");--ui-tree-node-icon:url("./icons/tree-node-dark.svg");--ui-external-icon:url("./icons/external-dark.svg");--ui-progress-track:#43454A;--ui-editor-error-bg:#402929;--ui-editor-error-border:#5E3838;--ui-editor-info-bg:#393B40;--ui-editor-info-border:#43454A;--ui-editor-warning-bg:#3D3223;--ui-editor-warning-border:#5E4D33;--ui-editor-success-bg:#253627;--ui-editor-success-border:#375239;}
+@media(prefers-color-scheme:dark){:root:not([data-theme]){--ui-search-icon:url("./icons/search-dark.svg");--ui-tree-node-icon:url("./icons/tree-node-dark.svg");--ui-external-icon:url("./icons/external-dark.svg");--ui-progress-track:#43454A;--ui-editor-error-bg:#402929;--ui-editor-error-border:#5E3838;--ui-editor-info-bg:#393B40;--ui-editor-info-border:#43454A;--ui-editor-warning-bg:#3D3223;--ui-editor-warning-border:#5E4D33;--ui-editor-success-bg:#253627;--ui-editor-success-border:#375239;}}
+
+:root{--ui-status-info-icon:url("./icons/status-info-light.svg");--ui-status-error-icon:url("./icons/status-error-light.svg");--ui-status-warning-icon:url("./icons/status-warning-light.svg");--ui-status-success-icon:url("./icons/status-success-light.svg");--ui-main-toolbar-bg:#27282E;--ui-main-toolbar-fg:#FFFFFF;--ui-alert-border:#D3D5DB;}
+:root[data-theme="dark"]{--ui-status-info-icon:url("./icons/status-info-dark.svg");--ui-status-error-icon:url("./icons/status-error-dark.svg");--ui-status-warning-icon:url("./icons/status-warning-dark.svg");--ui-status-success-icon:url("./icons/status-success-dark.svg");--ui-main-toolbar-bg:#2B2D30;--ui-main-toolbar-fg:#DFE1E6;--ui-alert-border:#43454A;}
+@media(prefers-color-scheme:dark){:root:not([data-theme]){--ui-status-info-icon:url("./icons/status-info-dark.svg");--ui-status-error-icon:url("./icons/status-error-dark.svg");--ui-status-warning-icon:url("./icons/status-warning-dark.svg");--ui-status-success-icon:url("./icons/status-success-dark.svg");--ui-main-toolbar-bg:#2B2D30;--ui-main-toolbar-fg:#DFE1E6;--ui-alert-border:#43454A;}}
+
+:root{--ui-editor-info-arrow:url("./icons/editor-arrow-info-light.svg");--ui-editor-error-arrow:url("./icons/editor-arrow-error-light.svg");--ui-editor-warning-arrow:url("./icons/editor-arrow-warning-light.svg");--ui-editor-success-arrow:url("./icons/editor-arrow-success-light.svg");--ui-gotit-arrow:url("./icons/got-it-arrow-light.svg");--ui-segmented-focus:#88ADF7;}
+:root[data-theme="dark"]{--ui-editor-info-arrow:url("./icons/editor-arrow-info-dark.svg");--ui-editor-error-arrow:url("./icons/editor-arrow-error-dark.svg");--ui-editor-warning-arrow:url("./icons/editor-arrow-warning-dark.svg");--ui-editor-success-arrow:url("./icons/editor-arrow-success-dark.svg");--ui-gotit-arrow:url("./icons/got-it-arrow-dark.svg");--ui-segmented-focus:#375FAD;}
+@media(prefers-color-scheme:dark){:root:not([data-theme]){--ui-editor-info-arrow:url("./icons/editor-arrow-info-dark.svg");--ui-editor-error-arrow:url("./icons/editor-arrow-error-dark.svg");--ui-editor-warning-arrow:url("./icons/editor-arrow-warning-dark.svg");--ui-editor-success-arrow:url("./icons/editor-arrow-success-dark.svg");--ui-gotit-arrow:url("./icons/got-it-arrow-dark.svg");--ui-segmented-focus:#375FAD;}}
+
+:root{--ui-button-disabled-fg:#A8ADBD}
+:root[data-theme="dark"]{--ui-button-disabled-fg:#868A91}
+@media(prefers-color-scheme:dark){:root:not([data-theme]){--ui-button-disabled-fg:#868A91}}
+:root{--ui-more-icon:url('./icons/more-light.svg');--ui-hide-icon:url('./icons/hide-light.svg')}
+:root[data-theme=dark]{--ui-more-icon:url('./icons/more-dark.svg');--ui-hide-icon:url('./icons/hide-dark.svg')}
+@media(prefers-color-scheme:dark){:root:not([data-theme]){--ui-more-icon:url('./icons/more-dark.svg');--ui-hide-icon:url('./icons/hide-dark.svg')}}
+
+:root{--ui-icon-color:#6C707E}
+:root[data-theme=dark]{--ui-icon-color:#CED0D6}
+@media(prefers-color-scheme:dark){:root:not([data-theme]){--ui-icon-color:#CED0D6}}
+
+/* Inherited variant switches also reach managed shadow-root panels. */
+:root{--ui-native-light-display:inline;--ui-native-dark-display:none}
+:root[data-theme=dark]{--ui-native-light-display:none;--ui-native-dark-display:inline}
+@media(prefers-color-scheme:dark){:root:not([data-theme]){--ui-native-light-display:none;--ui-native-dark-display:inline}}

@@ -1,0 +1,212 @@
+id = "gleisdreieck.better-gitlab"
+name = "Better GitLab"
+version = "1.0.0"
+description = """GitLab merge requests in the IDE, on gitlab.com or a self-hosted server. List them with the IntelliJ quick filters and follow their timeline. Review the changes with comments on diff lines and pending reviews, then reply, resolve, approve, merge, rebase, close, reopen or mark as draft or ready. The status bar shows the current branch's merge request and the editor shows its unresolved threads. Also checks out merge request branches, clones and shares projects, opens or copies the GitLab link to the current lines, and creates snippets."""
+authors = ["Arnaud Ritti <arnaud.ritti@gmail.com>"]
+homepage = "https://github.com/arnaud-ritti/openidea-plugins/tree/main/plugins/gitlab"
+license = "MIT"
+change-notes = """\
+Next release: Details is a merge request page with a header (state, pipeline, approvals and unresolved chips; Check out, Approve, Merge with squash and branch deletion in its menu, and ⋯), the rendered description, and Discussion with inline replies, Add to review, Resolve, emoji reactions, filters and next or previous unresolved thread, plus a review bar; Details and the list show at once from a cache and update in the background, which also prepares the first merge requests; large repositories no longer get the plugin stopped as crashed, and a self-hosted server is approved once in Settings (net:setting:server, OpenIDEA 0.1.54 or newer); a double click opens a merge request or a thread's line, Check Out Branch sits on list rows and in Details, and titles hide HTML comments. \
+0.5.0: status bar menu, Repository picker, More… in Details, token confirmation for self-hosted servers, many fixes. \
+0.3.0: commits, pipelines and job details with retry and cancel, snippet and merge request forms, self-hosted HTTPS servers. \
+0.2.0: Merge Request window sections, distinct window icons and plugin icon."""
+categories = ["vcs"]
+icon = "icon.svg"
+engines.openidea = "^1.24"
+wasm = "dist/plugin.wasm"
+activation = ["on-view:merge-requests", "on-view:gitlab-changes", "on-event:vcs-changed", "on-event:file-opened", "on-event:file-saved", "on-file:**/.gitlab-ci.yml", "on-file:**/*.gitlab-ci.yml"]
+
+[capabilities]
+required = ["vcs.read", "editor.read", "net:gitlab.com", "secrets", "storage"]
+# clipboard: Copy Link and the snippet URL. project.read: jump to a line, review threads in the editor,
+# and find the GitLab repositories of a multi-repository workspace for the Repository picker.
+# events: the current branch's merge request. process:git: check out, clone, share, and read the remotes of child repositories.
+optional = ["clipboard", "project.read", "events", "process:git", "process:glab", "net:setting:server", "net:ask"]
+# net:setting:server: the self-hosted HTTPS server of the server setting, approved in Settings (API 1.18); it then
+# works from the GitLab window and the status bar too. net:ask: the same server approved on first use, from commands only.
+
+[[contributes.markerIcons]]
+id = "thread"
+icon = "icons/marker-thread.svg"
+
+[contributes.settings]
+schema = "settings.schema.json"
+title = "GitLab"
+
+[[contributes.providers]]
+kinds = ["line-markers", "code-actions"]
+languages = ["*"]
+
+[[contributes.providers]]
+kinds = ["definition", "completion"]
+languages = ["yaml"]
+
+[[contributes.secrets]]
+name = "token"
+label = "GitLab personal access token"
+description = "A GitLab token with the api and read_user scopes. Run GitLab: Create Access Token to make one."
+
+[[contributes.views]]
+id = "gitlab-changes"
+title = "GitLab Changes"
+icon = "icons/merge-requests.svg"
+location = "left"
+review = true
+
+[[contributes.views]]
+id = "merge-requests"
+title = "GitLab"
+icon = "icons/merge-requests.svg"
+location = "left"
+web = "web/resources/hub.html"
+
+[[contributes.commands]]
+id = "open-in-browser"
+title = "GitLab: Open on GitLab"
+category = "GitLab"
+
+[[contributes.commands]]
+id = "copy-link"
+title = "GitLab: Copy Link"
+category = "GitLab"
+
+[[contributes.commands]]
+id = "edit-merge-request"
+title = "GitLab: Edit Merge Request"
+category = "GitLab"
+when = "plugin.gleisdreieck.better-gitlab.mrSelected || plugin.gleisdreieck.better-gitlab.branchMergeRequest"
+
+[[contributes.commands]]
+id = "create-snippet"
+title = "GitLab: Create Snippet"
+category = "GitLab"
+
+[[contributes.commands]]
+id = "create-merge-request"
+title = "GitLab: Create Merge Request"
+category = "GitLab"
+
+[[contributes.commands]]
+id = "share-project"
+title = "GitLab: Share Project"
+category = "GitLab"
+
+[[contributes.commands]]
+id = "show-branch-merge-request"
+title = "GitLab: Show Current Branch's Merge Request"
+category = "GitLab"
+
+[[contributes.commands]]
+id = "open-merge-request-in-worktree"
+title = "GitLab: Open Merge Request in Worktree"
+category = "GitLab"
+
+[[contributes.commands]]
+id = "open-existing-merge-request-worktree"
+title = "GitLab: Open Existing Merge Request Worktree"
+category = "GitLab"
+when = "plugin.gleisdreieck.better-gitlab.mrSelected"
+
+[[contributes.commands]]
+id = "open-pending-folder"
+title = "GitLab: Open Cloned or Worktree Folder"
+category = "GitLab"
+when = "plugin.gleisdreieck.better-gitlab.pendingFolder"
+
+[[contributes.commands]]
+id = "update-merge-request-branch"
+title = "GitLab: Rebase Merge Request"
+category = "GitLab"
+
+[[contributes.commands]]
+id = "new-token"
+title = "GitLab: Create Access Token"
+category = "GitLab"
+
+[[contributes.menus]]
+menu = "editor.context"
+command = "open-in-browser"
+
+[[contributes.menus]]
+menu = "editor.context"
+command = "create-snippet"
+
+[[contributes.menus]]
+menu = "editorTab.context"
+command = "open-in-browser"
+
+[[contributes.menus]]
+menu = "editorTab.context"
+command = "create-snippet"
+
+[[contributes.menus]]
+menu = "projectView.context"
+command = "open-in-browser"
+
+[[contributes.menus]]
+menu = "projectView.context"
+command = "create-snippet"
+
+[[contributes.menus]]
+menu = "tools"
+command = "create-merge-request"
+
+[[contributes.menus]]
+menu = "projectView.context"
+command = "copy-link"
+
+[[contributes.menus]]
+menu = "editor.context"
+command = "copy-link"
+
+[[contributes.fileIcons]]
+id = "gitlab-ci"
+patterns = [".gitlab-ci.yml", ".gitlab-ci.yaml", "*.gitlab-ci.yml", "*.gitlab-ci.yaml", "*.gitlab-ci.*.yml", "*.gitlab-ci.*.yaml"]
+icon = "icons/gitlab.svg"
+
+[[contributes.commands]]
+id = "rerequest-review"
+title = "GitLab: Re-request Review…"
+category = "GitLab"
+when = "plugin.gleisdreieck.better-gitlab.mrSelected"
+
+[[contributes.secrets]]
+name = "secondary-token"
+label = "Secondary GitLab personal access token"
+description = "Optional second account on the same GitLab server; select secondary in the account slot setting. api and read_user scopes are required."
+
+[[contributes.commands]]
+id = "checkout-merge-request"
+title = "GitLab: Check Out Merge Request Branch"
+category = "GitLab"
+when = "plugin.gleisdreieck.better-gitlab.mrSelected"
+
+[[contributes.commands]]
+id = "next-unresolved-thread"
+title = "GitLab: Next Unresolved Thread"
+category = "GitLab"
+when = "plugin.gleisdreieck.better-gitlab.mrSelected"
+
+[[contributes.commands]]
+id = "previous-unresolved-thread"
+title = "GitLab: Previous Unresolved Thread"
+category = "GitLab"
+when = "plugin.gleisdreieck.better-gitlab.mrSelected"
+
+[[contributes.commands]]
+id = "open-thread-diff"
+title = "GitLab: Open Thread in Diff"
+category = "GitLab"
+when = "plugin.gleisdreieck.better-gitlab.branchMergeRequest || plugin.gleisdreieck.better-gitlab.mrSelected"
+
+[[contributes.commands]]
+id = "resolve-thread"
+title = "GitLab: Resolve Thread"
+category = "GitLab"
+when = "plugin.gleisdreieck.better-gitlab.branchMergeRequest"
+
+[[contributes.commands]]
+id = "checkout-source-cli"
+title = "GitLab: Check Out Merge Request Source (glab)…"
+category = "GitLab"
+when = "plugin.gleisdreieck.better-gitlab.mrSelected"

@@ -1,0 +1,70 @@
+{
+  "properties": {
+    "server": {
+      "type": "string",
+      "title": "GitLab server",
+      "description": "HTTPS URL of a self-hosted server, for example https://gitlab.example.com; leave empty for https://gitlab.com. Allow net:setting:server under Permissions first: OpenIDEA then asks you to approve the host when you apply this value.",
+      "default": ""
+    },
+    "editorReview": {
+      "type": "boolean",
+      "title": "Show the current branch's unresolved merge request threads in the editor",
+      "default": true
+    },
+    "ciJobReferences": {
+      "type": "boolean",
+      "title": "Report needs, dependencies and extends that name a job missing from .gitlab-ci.yml",
+      "default": true
+    },
+    "ciStages": {
+      "type": "boolean",
+      "title": "Report a job stage that is not in stages",
+      "default": true
+    },
+    "ciDuplicateJobUsage": {
+      "type": "boolean",
+      "title": "Report a job listed twice in needs, dependencies or extends",
+      "default": true
+    },
+    "ciSingleQuotedVariables": {
+      "type": "boolean",
+      "title": "Report $VARIABLE inside single quotes in script lines",
+      "default": true
+    },
+    "noteActions": {
+      "type": "boolean",
+      "title": "Edit and delete your own comments and react with emoji in the merge request details",
+      "default": true
+    },
+    "commitsView": {
+      "type": "boolean",
+      "title": "Show the commits of the selected merge request and each commit's changes",
+      "default": true
+    },
+    "pipelineView": {
+      "type": "boolean",
+      "title": "Show the pipelines and jobs of the selected merge request, with retry and cancel",
+      "default": true
+    },
+    "cloneUsingSsh": {
+      "type": "boolean",
+      "title": "Clone and share using SSH",
+      "default": false
+    },
+    "cloneDirectory": {
+      "type": "string",
+      "title": "Clone directory (leave empty to clone next to the current project)",
+      "default": ""
+    },
+    "accountSlot": {
+      "type": "string",
+      "title": "GitLab account slot",
+      "enum": [
+        "primary",
+        "secondary"
+      ],
+      "default": "primary",
+      "description": "Choose the declared primary or secondary personal access token. Finish unsent comments before switching."
+    }
+  }
+}

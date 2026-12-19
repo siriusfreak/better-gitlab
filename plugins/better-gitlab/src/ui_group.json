@@ -1,0 +1,21 @@
+{
+  "primary": "merge-requests",
+  "tabs": [
+    {
+      "id": "merge-requests",
+      "label": "Merge Requests"
+    },
+    {
+      "id": "merge-request",
+      "label": "Details"
+    },
+    {
+      "id": "gitlab-projects",
+      "label": "Projects"
+    },
+    {
+      "id": "new-merge-request",
+      "label": "New Merge Request"
+    }
+  ]
+}
