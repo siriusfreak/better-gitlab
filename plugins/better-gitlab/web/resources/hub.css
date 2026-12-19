@@ -5,6 +5,11 @@
 *{box-sizing:border-box}
 html,body{height:100%;margin:0;overflow-x:clip}
 body{display:flex;flex-direction:column;background:var(--ui-bg);color:var(--ui-fg);font:var(--ui-text)/var(--ui-leading) var(--ui-font)}
+/* The IDE sends its theme (data-theme and --openidea-* colours) once the page has loaded. Until then
+   the page is transparent, so the first frame shows the IDE's own panel, never guessed colours.
+   Outside the IDE (no theme ever comes) it shows itself after 2 s. */
+:root:not([data-theme]) body{visibility:hidden;background:transparent;animation:ui-theme-wait 0s linear 2s forwards}
+@keyframes ui-theme-wait{to{visibility:visible;background:var(--ui-bg)}}
 button,input,select,textarea{font:inherit}
 button{white-space:nowrap}
 [hidden]{display:none!important}

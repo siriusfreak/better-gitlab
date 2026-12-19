@@ -21,8 +21,9 @@ use crate::{
 pub(crate) const KIND: &str = "gitlab-mr";
 /// How many merge requests of the list a refresh prepares in the background, at most.
 pub(crate) const PREFETCH: usize = 10;
-/// The time a background refresh may spend preparing other merge requests.
-const PREFETCH_SECS: u64 = 15;
+/// The time a background refresh may spend preparing other merge requests. The plugin answers one
+/// call at a time, so a click made meanwhile waits for it: keep it short.
+const PREFETCH_SECS: u64 = 4;
 
 /// Bots: GitLab's own flag, else the usual naming of bot accounts.
 fn is_bot(user: &api::User) -> bool {

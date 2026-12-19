@@ -7,6 +7,8 @@
   window.crypto.getRandomValues(frameBytes);
   const frameId = Array.from(frameBytes, byte => byte.toString(16).padStart(2, "0")).join("");
   Object.defineProperty(window, "uiKitFrameId", { value: frameId, writable: false, configurable: false });
+  // Page errors go to the plugin (IDE log, one notification each); see errors.js.
+  window.uiKitErrors?.connect(report => { if (window.openidea) openidea.postMessage(JSON.stringify({ ...report, op: "client-error", channel: "ui-kit", frameId, sequence: 0 })); });
   const $ = id => document.getElementById(id);
   const tr=(key,fallback,args)=>window.uiKitI18n?.t(key,fallback,args)??fallback;
   const columnLabel=label=>tr(`column.${String(label).toLowerCase().replaceAll(" ","_")}`,label);
@@ -33,7 +35,20 @@
     if(!(op.op === "event" && op.event?.kind === "field")) {document.querySelectorAll("#toolbar button, #view-tabs button, #sections button, .field-controls>[data-inline-action]").forEach(b => b.disabled = true);$("view-sections").disabled = true;}
     state.requestOp = op.op;
     openidea.postMessage(JSON.stringify({ targetView: state.activeView || undefined, ...op, channel: "ui-kit", frameId, clientLocale:window.uiKitI18n?.locale, sequence: ++state.sequence, project: state.project }));
+    // The host drops a request whose plugin call fails (a time limit, a crash): no answer comes. The
+    // controls must not stay disabled for good; a late answer is still shown.
+    const sequence=state.sequence;clearTimeout(state.busyTimer);
+    state.busyTimer=setTimeout(()=>{if(state.busy && state.sequence === sequence) unlock();},BUSY_LIMIT_MS);
     return state.sequence;
+  }
+  const BUSY_LIMIT_MS=10000;
+  function unlock() {
+    state.busy=false;$("content").setAttribute("aria-busy","false");
+    if($("request-progress")) $("request-progress").hidden = true;
+    if(state.model){header();restoreInlineActions();}
+    else document.querySelectorAll("#toolbar button, #view-tabs button, #sections button").forEach(button=>button.disabled=false);
+    $("view-sections").disabled=false;
+    window.uiKitErrors?.report({message:`No answer from the plugin in ${BUSY_LIMIT_MS/1000} s; the controls work again.`},"request",true);
   }
   // Optional producer-owned background work. One request may be outstanding;
   // polls stop on navigation, hidden documents and page teardown.
@@ -664,7 +679,7 @@
       onMessage:callback=>state.listeners.push(message=>{if(state.generation === generation) callback(message);}),
       icon:name=>viewIcon(name)};
     try{state.cleanup=renderer.mount(container,body,bridge) || null;}
-    catch(error){$("content").replaceChildren(emptyState("error",tr("shared.loadFailed","Couldn't load this view"),String(error?.message || error)));}
+    catch(error){$("content").replaceChildren(emptyState("error",tr("shared.loadFailed","Couldn't load this view"),String(error?.message || error)));window.uiKitErrors?.report(error,`${body.kind} page`);}
   }
   // Shared empty state: empty, no-match (reset), error (retry) and denied (permission + retry).
   function emptyState(variant,title,text,actionLabel,action) {
@@ -716,7 +731,16 @@
   $("details").addEventListener("close",()=>{const row=[...document.querySelectorAll("tbody tr")].find(n=>n.dataset.resourceKey === state.selected?.key);row?.focus({preventScroll:true});});
   $("search").addEventListener("input",()=>{const q=queryState();q.query=$("search").value;q.page=0;state.statusDelay=400;try{renderBody();}finally{state.statusDelay=0;}});
   $("clear").addEventListener("click",()=>{const q=queryState();q.query="";q.facets={};q.page=0;$("search").value="";renderBody();});
-  window.openidea?.onMessage(text=>{
+  // A failed update must not leave the view busy: controls stay usable and the error is reported.
+  function recover(error) {
+    state.busy=false;state.requestOp=null;$("content").setAttribute("aria-busy","false");
+    if($("request-progress")) $("request-progress").hidden = true;
+    try {if(state.model){header();restoreInlineActions();}}
+    catch {document.querySelectorAll("#toolbar button, #view-tabs button, #sections button").forEach(button=>button.disabled=false);$("view-sections").disabled=false;}
+    window.uiKitErrors?.report(error,"view update");
+  }
+  window.openidea?.onMessage(text=>{try{receive(text);}catch(error){recover(error);}});
+  function receive(text) {
     let message;try{message=JSON.parse(text);}catch{state.listeners.forEach(callback=>callback(text));return;}
     if(message.channel === "ui-kit-view-message") {
       let schedulerReply=false;
@@ -737,7 +761,7 @@
     state.contextPending=null;
     const requestOp=state.requestOp;state.requestOp=null;
     document.querySelectorAll('[data-context-loading]').forEach(node=>node.remove());
-    state.busy=false;$("content").setAttribute("aria-busy","false");
+    state.busy=false;clearTimeout(state.busyTimer);$("content").setAttribute("aria-busy","false");
     if($("request-progress")) $("request-progress").hidden = true;
     if(state.refreshPending) queueMicrotask(drainRefresh);
     if(message.notified) return;
@@ -786,17 +810,9 @@
         finally {state.contextApproved=false;}
       }
     }
-  });
+  }
   document.addEventListener("keydown",event=>{if(event.key === "Escape") state.contextPending=null;},true);
   document.addEventListener("pointerdown",event=>{if(!event.target.closest('[data-ui-menu]')) state.contextPending=null;},true);
   window.addEventListener("ui-kit-notification",e=>{if(typeof e.detail?.message === "string") notice(e.detail.message,e.detail.warning === true);});
-  window.addEventListener("error",e=>{
-    // The browser defers undelivered resize observations to a later frame.
-    // This synthetic event is not a failed plugin operation. Leave default
-    // developer logging intact; actual exceptions, even with this text, report.
-    const resizeDiagnostic = ["ResizeObserver loop completed with undelivered notifications.", "ResizeObserver loop limit exceeded"].includes(e.message)
-      && (e.error == null || e.error === e.message) && !e.lineno && !e.colno;
-    if (!resizeDiagnostic) notice(e.message || "The view could not be rendered.");
-  });
   send({op:"render"});
 })();

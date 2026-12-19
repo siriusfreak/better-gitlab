@@ -32,9 +32,9 @@
   const avatar = name => { const a = el("span", (name || "?").slice(0, 1).toUpperCase(), "gl-avatar"); a.setAttribute("aria-hidden", "true"); return a; };
   const pipelineTone = status => ({ success: "success", failed: "danger", canceled: "neutral", skipped: "neutral", running: "info", pending: "warning", created: "warning", manual: "warning" })[status] || "neutral";
 
-  // Errors inside the IDE's web view reach the page's error handler as a bare "Script error."
-  // (the page's origin is opaque), so they are caught here and reported with their text.
+  // The page's error reporter (errors.js) logs each distinct error and notifies once.
   const report = error => {
+    if (window.uiKitErrors) { window.uiKitErrors.report(error, "merge request page"); return; }
     const message = `GitLab page: ${error && error.message ? error.message : String(error)}`;
     window.dispatchEvent(new CustomEvent("ui-kit-notification", { detail: { message, warning: true } }));
   };

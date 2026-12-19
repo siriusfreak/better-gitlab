@@ -266,6 +266,20 @@ enum Operation {
     SelectView { target: String },
     OpaqueMessage { message: String },
     Notify { message: String, warning: bool },
+    /// An error in the page's own code (web/errors.js): logged, shown once.
+    ClientError {
+        message: String,
+        #[serde(default)]
+        stack: String,
+        #[serde(default)]
+        source: String,
+        #[serde(default)]
+        line: u32,
+        #[serde(default)]
+        r#where: String,
+        #[serde(default)]
+        notify: bool,
+    },
     Event { event: Event },
     Command { id: String, key: String },
     ItemButton { key: String, button: String },
@@ -405,6 +419,59 @@ fn error_message(error: &Error, feature: &str, plugin: &str) -> String {
     }
 }
 
+struct ClientError<'a> {
+    message: &'a str,
+    stack: &'a str,
+    source: &'a str,
+    line: u32,
+    place: &'a str,
+    notify: bool,
+}
+
+thread_local! {
+    /// Page errors already shown, and when the last one was: a page never floods notifications.
+    static CLIENT_ERRORS: RefCell<(std::collections::HashSet<String>, Option<std::time::Instant>)> = RefCell::default();
+}
+
+/// Writes a page error to the IDE log; shows it once, at most one notification in 10 s.
+fn client_error(title: &str, error: &ClientError) {
+    let clip = |text: &str, limit: usize| text.chars().take(limit).collect::<String>();
+    let message = clip(error.message.trim(), 500);
+    let at = match (error.source.is_empty(), error.line) {
+        (true, _) => String::new(),
+        (false, 0) => format!(" at {}", clip(error.source, 200)),
+        (false, line) => format!(" at {}:{line}", clip(error.source, 200)),
+    };
+    let place = match error.place.is_empty() {
+        true => String::new(),
+        false => format!(" ({})", clip(error.place, 100)),
+    };
+    let stack = match error.stack.trim().is_empty() {
+        true => String::new(),
+        false => format!("\n{}", clip(error.stack.trim(), 4000)),
+    };
+    host::log(openidea_plugin::LogLevel::Error, &format!("{title} page error{place}: {message}{at}{stack}"));
+    if !error.notify || message.is_empty() {
+        return;
+    }
+    let show = CLIENT_ERRORS.with(|state| {
+        let (shown, last) = &mut *state.borrow_mut();
+        let quiet = last.is_none_or(|at| at.elapsed() >= std::time::Duration::from_secs(10));
+        if !quiet || shown.len() >= 20 || !shown.insert(format!("{message}{at}")) {
+            return false;
+        }
+        *last = Some(std::time::Instant::now());
+        true
+    });
+    if show {
+        host::notify(
+            openidea_plugin::NotificationLevel::Error,
+            title,
+            &format!("This page hit an error: {message}{at}. Details are in the IDE log. Reopen the panel if it stops responding."),
+        );
+    }
+}
+
 fn notify_error(title: &str, plugin: &str, error: &Error) {
     use openidea_plugin::NotificationLevel;
     let level = match error {
@@ -474,6 +541,11 @@ pub fn handle_with_actions<T: Plugin + Views>(plugin: &mut T, view: &str, event:
         host::post_view_message(&physical, &json!({"channel":request.channel,"sequence":request.sequence,"frameId":request.frame_id,"notified":true}).to_string())?;
         return Ok(true);
     }
+    if let Operation::ClientError { message, stack, source, line, r#where, notify } = &request.operation {
+        client_error(title, &ClientError { message, stack, source, line: *line, place: r#where, notify: *notify });
+        host::post_view_message(&physical, &json!({"channel":request.channel,"sequence":request.sequence,"frameId":request.frame_id,"notified":true}).to_string())?;
+        return Ok(true);
+    }
     // Rendering is always available, including permission/empty-state messages.
     // A denied/missing project is not a common anonymous mutation scope.
     let root = ctx.project().and_then(|p| p.root().ok()).filter(|p| !p.is_empty());
@@ -485,7 +557,7 @@ pub fn handle_with_actions<T: Plugin + Views>(plugin: &mut T, view: &str, event:
     let result = (|| -> Result<Value, Error> {
         let grouped = config.group_for(view).is_some();
         let navigation = matches!(request.operation, Operation::SelectView { .. });
-        if grouped && !matches!(request.operation, Operation::Render | Operation::Notify { .. })
+        if grouped && !matches!(request.operation, Operation::Render | Operation::Notify { .. } | Operation::ClientError { .. })
             && if navigation { request.target_view.as_deref().is_some_and(|target| target != initial_view) }
                 else { request.target_view.as_deref() != Some(initial_view.as_str()) } {
             return Err(Error::Stale);
@@ -515,7 +587,7 @@ pub fn handle_with_actions<T: Plugin + Views>(plugin: &mut T, view: &str, event:
         record_language(&config,request.frame_id.as_deref(),request.client_locale.as_deref());
         let view = initial_view.as_str();
         match request.operation {
-            Operation::Render | Operation::Notify { .. } => {}
+            Operation::Render | Operation::Notify { .. } | Operation::ClientError { .. } => {}
             Operation::SelectView { target } => { config.select_view(&physical, &target)?; }
             Operation::OpaqueMessage { message } => {
                 if !config.opaque_views.iter().any(|id| id == view) { return Err(Error::Stale); }
@@ -669,6 +741,28 @@ mod tests {
         assert_eq!(error_message(&Error::Invalid("Select a route.".into()), "Routes", "Laravel"), "Select a route.");
         assert_eq!(error_message(&Error::NotFound("routes/web.php".into()), "Routes", "Laravel"), "Not found: routes/web.php");
         assert_eq!(error_message(&Error::Stale, "Routes", "Laravel"), "This item changed. Refresh and try again.");
+    }
+
+    #[test]
+    fn page_errors_are_logged_each_time_and_notified_once() {
+        let mock = MockHost::install().with_capabilities(&[]);
+        let mut demo = Demo::default();
+        let error = |message: &str, notify: bool| json!({"channel":"ui-kit","sequence":0,"frameId":"0123456789abcdef0123456789abcdef","op":"client-error",
+            "message":message,"stack":"TypeError: x is null\n render@hub.js:12:3","source":"hub.js","line":12,"where":"click listener","notify":notify});
+        for _ in 0..12 {
+            handle(&mut demo, "routes", &ViewEvent::Message(error("x is null", true).to_string()), &mock.invocation(), CONFIG).unwrap();
+        }
+        handle(&mut demo, "routes", &ViewEvent::Message(error("another", true).to_string()), &mock.invocation(), CONFIG).unwrap();
+        handle(&mut demo, "routes", &ViewEvent::Message(error("hidden", false).to_string()), &mock.invocation(), CONFIG).unwrap();
+        let notes = mock.notifications();
+        assert_eq!(notes.len(), 1, "one notification, no flood: {notes:?}");
+        assert!(notes[0].body.contains("x is null at hub.js:12"), "{}", notes[0].body);
+        let logs = mock.logs();
+        assert_eq!(logs.iter().filter(|(_, line)| line.contains("page error")).count(), 14);
+        assert!(logs.iter().any(|(_, line)| line.contains("(click listener): x is null at hub.js:12\nTypeError")));
+        assert!(demo.calls.is_empty(), "the plugin's views are not called");
+        let reply: Value = serde_json::from_str(&mock.view_messages().last().unwrap().1).unwrap();
+        assert_eq!(reply["notified"], true);
     }
 
     #[test]

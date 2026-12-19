@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.2 (2026-12-20)
+
+- The Merge Requests window no longer hangs on macOS. While a request is out the page disables its toolbar and tabs (the tab strip turns into a grey block); when the plugin's call failed and no answer came, they stayed disabled for good. Now they work again after 10 s, and a late answer is still shown. A background update also spends at most 4 s preparing other merge requests, so a click waits less behind it.
+- No more floods of "Script error." notifications. In the IDE's sandboxed web view WebKit hides every page error, even harmless browser notices, as "Script error." without details, and the page turned each one into a notification. Now the page catches errors where its code runs and sends each distinct one, with its message, file, line and stack, to the IDE log; one notification at most, and none for the hidden kind.
+- The first frame of the page is transparent until the IDE theme arrives instead of guessing light or dark from the system setting.
+- Checks: `scripts/webkit-check.mjs` runs the page in WebKit the way OpenIDEA shows it (sandboxed frame, theme after load); `scripts/check-web-compat.py` rejects browser APIs that WebKit lacks, such as `requestIdleCallback`.
+
 ## 1.0.1 (2026-12-20)
 
 - **GitLab server** accepts a bare host such as `gitlab.example.com` and reads it as `https://gitlab.example.com`; with a port or a path prefix (`gitlab.example.com:8443`, `gitlab.example.com/gitlab`) as well. In OpenIDEA 0.1.61 the Settings field drops `:` and `/` while a URL is typed ([openidea#11648](https://github.com/l0ng-ai/openidea/issues/11648)), so the bare host is what can be typed there; pasting a full `https://` URL works too. Plain HTTP, user names, queries and fragments are still refused.
