@@ -262,6 +262,10 @@ fn hunk_counts(header: &str) -> Option<(u32, u32, u32, u32)> {
 /// Opens `file` of `mr` as a reviewable diff with its threads.
 pub(crate) fn open(project: &str, mr: &MergeRequest, file: &FileDiff, discussions: &[Discussion], drafts: &[DraftNote]) -> Result<(), Error> {
     let diff = file_texts(project, mr, file)?;
+    // The host limits a review diff's path to 256 UTF-16 units: longer ones open read-only.
+    if file.new_path.encode_utf16().count() > 250 {
+        return host::open_file_diff(&diff, Some(&file.new_path));
+    }
     let review = diff_review(mr, discussions, drafts, file);
     host::open_review_diff(&diff, &review_key(mr, file), &file.new_path, &review)
 }

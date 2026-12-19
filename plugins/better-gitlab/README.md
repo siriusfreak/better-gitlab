@@ -141,7 +141,7 @@ The review happens in the IDE's own diff viewer, as for a GitHub pull request:
 - In **Details › Discussion**, a thread's `path:line` opens the file's review diff; the file icon next to it opens the local file at that line instead.
 - Comments in the diff viewer are plain text (the viewer doesn't render Markdown); Details › Discussion shows them rendered.
 
-![Changes and a review diff](../../docs/screenshots/details-overview-dark.png)
+![Details › Changes: the changed files with their unresolved threads](../../docs/screenshots/changes-tree-dark.png)
 
 ### Review mode in the editor
 

@@ -5477,6 +5477,13 @@ mod mr_page {
         assert!(cache::load_details("g/p", 0).is_none(), "the oldest went");
         assert!(cache::load_details("g/p", cache::MAX_DETAILS as u64 + 4).is_some());
 
+        // Other cached values (changed files) share the cap.
+        for n in 0..(cache::MAX_DETAILS + 3) {
+            cache::save_raw(&format!("changes:g/p:{n}"), &vec![n; 10]);
+        }
+        assert!(cache::load_raw::<Vec<usize>>("changes:g/p:0").is_none());
+        assert!(cache::load_raw::<Vec<usize>>(&format!("changes:g/p:{}", cache::MAX_DETAILS + 2)).is_some());
+
         _host.set_setting("accountSlot", "\"secondary\"");
         assert!(cache::load_details("g/p", cache::MAX_DETAILS as u64 + 4).is_none(), "another account's view starts empty");
     }
@@ -5664,5 +5671,33 @@ fn dump_other_views() {
         let message = serde_json::json!({"channel":"ui-kit","sequence":1,"targetView":view,"frameId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","project":"/project","op":"render"}).to_string();
         plugin.handle(LIST, ViewEvent::Message(message), &host.invocation()).unwrap();
         std::fs::write(format!("/tmp/oip-tools/view-{view}.json"), &host.view_messages().last().unwrap().1).unwrap();
+    }
+}
+
+mod change_rows {
+    use crate::api::FileDiff;
+    use crate::review_diff::change_rows;
+    use std::collections::BTreeMap;
+
+    fn file(path: &str) -> FileDiff {
+        FileDiff { old_path: path.into(), new_path: path.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn folders_come_once_before_their_files_and_flat_mode_puts_the_folder_in_the_detail() {
+        let files = [file("src/b/x.rs"), file("src/a.rs"), FileDiff { old_path: "old.md".into(), new_path: "docs/new.md".into(), renamed_file: true, ..Default::default() }];
+        let unresolved = BTreeMap::from([("src/a.rs".to_owned(), 2)]);
+        let rows = change_rows(&files, &unresolved, false);
+        let keys: Vec<&str> = rows.iter().map(|r| r.key.as_str()).collect();
+        assert_eq!(keys, ["dir:docs", "file:docs/new.md", "dir:src", "file:src/a.rs", "dir:src/b", "file:src/b/x.rs"]);
+        assert_eq!(rows[1].label, "new.md ← old.md");
+        assert_eq!(rows[1].file.as_ref().unwrap().1, "renamed");
+        assert_eq!(rows[3].detail.as_deref(), Some("2 unresolved"));
+        assert_eq!(rows[5].parent.as_deref(), Some("dir:src/b"));
+        assert_eq!(rows[4].parent.as_deref(), Some("dir:src"));
+
+        let flat = change_rows(&files, &unresolved, true);
+        assert!(flat.iter().all(|r| r.file.is_some() && r.parent.is_none()));
+        assert_eq!(flat.iter().find(|r| r.key == "file:src/a.rs").unwrap().detail.as_deref(), Some("src · 2 unresolved"));
     }
 }
