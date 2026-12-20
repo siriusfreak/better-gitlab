@@ -299,6 +299,18 @@ impl GitLab {
         Ok(Some(if resolve { "Replied and resolved.".into() } else { "Replied.".into() }))
     }
 
+    /// The thread a command acts on: the card's, else (from a shortcut) the one the walk is at.
+    pub(crate) fn thread_argument(&self, arg: Option<&str>) -> Result<String, Error> {
+        match arg {
+            Some(id) => Ok(id.to_owned()),
+            None => self
+                .address_current
+                .clone()
+                .filter(|id| self.branch.as_ref().is_some_and(|b| b.threads.iter().any(|d| &d.id == id)))
+                .ok_or_else(|| "Go to a thread first: GitLab: Next Unresolved Thread.".into()),
+        }
+    }
+
     /// After a resolution from the editor: the next thread when wanted.
     pub(crate) fn after_resolve(&mut self, ctx: &Invocation) {
         if auto_next() && self.address_current.is_some() && self.step_thread(ctx, true).is_err() {

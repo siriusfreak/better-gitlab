@@ -5945,3 +5945,23 @@ fn the_changes_window_lets_the_ide_reuse_diff_tabs() {
     let block = view.split("\n[").next().unwrap();
     assert!(block.contains("review = true") && block.contains("reviewInEditor = true"), "{block}");
 }
+
+/// Default shortcuts for walking and answering threads, and the shortcut-run commands act on the
+/// thread the walk is at.
+#[test]
+fn thread_commands_have_default_shortcuts_and_act_on_the_current_thread() {
+    let manifest = include_str!("../plugin.toml");
+    for (command, key) in [("next-unresolved-thread", "Ctrl+Alt+Shift+Period"), ("previous-unresolved-thread", "Ctrl+Alt+Shift+Comma"), ("reply-thread", "Ctrl+Alt+Shift+Slash"), ("resolve-thread", "Ctrl+Alt+Shift+Enter")] {
+        let block = manifest.split("[[contributes.keymaps]]").find(|b| b.contains(&format!("command = \"{command}\""))).expect(command);
+        assert!(block.contains(&format!("key = \"{key}\"")) && block.contains("mac = \"Meta+Alt+Shift+"), "{block}");
+    }
+    let host = setup();
+    host.set_vcs_status(Some(status("feature")));
+    let mut plugin = GitLab::default();
+    plugin.handle_events(&[Event::VcsChanged("/project".into())], &host.invocation());
+    assert!(plugin.run_command("resolve-thread", &host.invocation(), None).is_err(), "no thread yet");
+    plugin.run_command("next-unresolved-thread", &host.invocation(), None).unwrap();
+    let thread = plugin.branch.as_ref().unwrap().threads[0].id.clone();
+    plugin.run_command("resolve-thread", &host.invocation(), None).unwrap();
+    assert!(host.requests().iter().any(|r| r.method == "PUT" && r.url.contains(&format!("/discussions/{thread}"))));
+}

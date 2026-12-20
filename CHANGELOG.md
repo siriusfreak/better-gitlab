@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.6 (2026-12-20)
+
+- Default shortcuts. They rank below the IDE's and your own, and you can rebind them in Settings › Keymap:
+  - next / previous unresolved thread: **Ctrl+Alt+Shift+.** / **Ctrl+Alt+Shift+,** (**⌘⌥⇧.** / **⌘⌥⇧,** on macOS);
+  - reply to the current thread: **Ctrl+Alt+Shift+/** (**⌘⌥⇧/**);
+  - resolve it: **Ctrl+Alt+Shift+Enter** (**⌘⌥⇧↩**).
+- Reply, Reply and Resolve, and Resolve also work without the card: they act on the thread the walk is at.
+
 ## 1.0.5 (2026-12-20)
 
 - **Fix review comments in the real code.** Use **Fix comments** in Details, or **GitLab: Address Review Comments**:

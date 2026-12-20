@@ -1634,13 +1634,20 @@ impl Plugin for GitLab {
             "checkout-merge-request" => return self.check_out_merge_request(ctx, arg),
             "open-thread-diff" => return self.open_thread_diff(ctx, arg.ok_or("Choose a thread in the editor or the GitLab window.")?).map(|_| None),
             "resolve-thread" => {
-                let done = self.resolve_branch_thread(ctx, arg.ok_or("Choose a thread in the editor.")?)?;
+                let thread = self.thread_argument(arg)?;
+                let done = self.resolve_branch_thread(ctx, &thread)?;
                 self.after_resolve(ctx);
                 return Ok(done);
             }
             "address-review-comments" => return self.address_review(ctx),
-            "reply-thread" => return self.reply_thread(ctx, arg.ok_or("Choose a thread in the editor.")?, false),
-            "reply-resolve-thread" => return self.reply_thread(ctx, arg.ok_or("Choose a thread in the editor.")?, true),
+            "reply-thread" => {
+                let thread = self.thread_argument(arg)?;
+                return self.reply_thread(ctx, &thread, false);
+            }
+            "reply-resolve-thread" => {
+                let thread = self.thread_argument(arg)?;
+                return self.reply_thread(ctx, &thread, true);
+            }
             // With the merge request's branch checked out: the thread's line in the local file.
             "next-unresolved-thread" | "previous-unresolved-thread" if self.branch.as_ref().is_some_and(|b| !address::in_order(&b.threads).is_empty()) => {
                 return self.step_thread(ctx, id == "next-unresolved-thread");

@@ -157,7 +157,7 @@ To fix review comments in the real, editable code:
 1. In Details, click **Fix comments**, or run **GitLab: Address Review Comments**. If the merge request's branch isn't checked out, it offers to check it out; if it is behind its upstream, it offers to pull.
 2. The first unresolved thread opens in the normal editor at its line. Threads go in file and line order. The line follows your local edits: lines added or removed above it are counted (from `git diff` against the commit the comment was made on), and a renamed file is followed. The status bar shows where you are (`💬 3/9`); click it for the next thread.
 3. Fix the code. Then, in the thread's card at the end of the line, choose **Reply…** or **Reply & Resolve…**. The quick replies are *Done.*, *Fixed in the latest push.* and *Won't fix: …*, or write your own. **Resolve** resolves without a reply. After each answer the next unresolved thread opens (setting **After replying to or resolving a thread from the editor, open the next unresolved thread**).
-4. **GitLab: Next Unresolved Thread** / **Previous Unresolved Thread** move through the threads at any time. OpenIDEA 0.1.61 can't give plugin commands default shortcuts, so bind them in Settings › Keymap. Ctrl+Alt+Shift+. and Ctrl+Alt+Shift+, are free in every keymap OpenIDEA ships ([openidea#11763](https://github.com/l0ng-ai/openidea/issues/11763) asks for default plugin shortcuts).
+4. Move through the threads at any time with **Ctrl+Alt+Shift+.** / **Ctrl+Alt+Shift+,** (**⌘⌥⇧.** / **⌘⌥⇧,** on macOS), or **GitLab: Next / Previous Unresolved Thread**. **Ctrl+Alt+Shift+/** (**⌘⌥⇧/**) replies and **Ctrl+Alt+Shift+Enter** (**⌘⌥⇧↩**) resolves the thread you are at. These defaults rank below the IDE's and your own: a keystroke your keymap already uses keeps its action, and you can rebind them in Settings › Keymap.
 5. **Details › Discussion** is the list of all of them. It shows progress (*3 of 9 resolved*) and the threads in file and line order. A thread whose lines you edited since the comment shows **Changed locally** (likely fixed): reply or resolve it once you've pushed. Nothing is resolved automatically.
 
 ### Work with the current branch
@@ -250,7 +250,7 @@ The GitLab icon is shown on `.gitlab-ci.yml`, `.gitlab-ci.yaml`, `*.gitlab-ci.ym
 
 ## Commands
 
-Find them in Search Everywhere › Actions (⇧⇧) under **GitLab**; bind keys in Settings › Keymap. No shortcuts are set by default.
+Find them in Search Everywhere › Actions (⇧⇧) under **GitLab**. Default shortcuts (rebind in Settings › Keymap): next / previous unresolved thread **Ctrl+Alt+Shift+.** / **Ctrl+Alt+Shift+,** (**⌘⌥⇧.** / **⌘⌥⇧,**), reply **Ctrl+Alt+Shift+/** (**⌘⌥⇧/**), resolve **Ctrl+Alt+Shift+Enter** (**⌘⌥⇧↩**).
 
 **Edit Merge Request**, **Re-request Review…**, **Check Out Merge Request Branch**, **Open Existing Merge Request Worktree** and **Check Out Merge Request Source (glab)…** stay disabled until you select a merge request. **Open Cloned or Worktree Folder** stays disabled until a clone or worktree is offered.
 

@@ -1,11 +1,12 @@
 id = "gleisdreieck.better-gitlab"
 name = "Better GitLab"
-version = "1.0.5"
+version = "1.0.6"
 description = """GitLab merge request review in OpenIDEA, on gitlab.com or a self-hosted server. Review in the IDE's own diff viewer with the threads on their lines: comment, reply, resolve, and keep comments pending until you submit the review. The GitLab Changes tool window lists the changed files with their unresolved threads; the editor shows the current branch's open threads at the end of their lines. The GitLab window lists merge requests with filters (cached, so it opens at once), shows Details with approvals, pipeline and merge, the discussion, commits and pipelines with job logs, checks out branches in one step, and creates merge requests. Based on aritti.gitlab by Arnaud Ritti."""
 authors = ["gleisdreieck contributors", "Arnaud Ritti (aritti.gitlab)"]
 homepage = "https://github.com/siriusfreak/better-gitlab"
 license = "MIT"
 change-notes = """\
+1.0.6: Default shortcuts: next / previous unresolved thread Ctrl+Alt+Shift+. / , (⌘⌥⇧. / , on macOS), reply Ctrl+Alt+Shift+/ (⌘⌥⇧/), resolve Ctrl+Alt+Shift+Enter (⌘⌥⇧↩), acting on the thread the walk is at. \
 1.0.5: Fix comments: check out the branch, then walk unresolved threads in the real editor at their lines (followed through local edits), with Reply, quick replies, Resolve and the next thread on the line. Changes live in the GitLab Changes window, whose diff tabs the IDE reuses (preview on click, focus when open). \
 1.0.4: Changes from local git; the Changes tree with icons, colours and viewed marks. \
 1.0.3: Navigation never waits for background reads; Copy Timing Report. \
@@ -131,6 +132,27 @@ id = "new-token"
 title = "GitLab: Create Access Token"
 category = "GitLab"
 
+# Default shortcuts, below the IDE's and the user's: dropped where the keymap already uses the keystroke.
+[[contributes.keymaps]]
+command = "next-unresolved-thread"
+key = "Ctrl+Alt+Shift+Period"
+mac = "Meta+Alt+Shift+Period"
+
+[[contributes.keymaps]]
+command = "previous-unresolved-thread"
+key = "Ctrl+Alt+Shift+Comma"
+mac = "Meta+Alt+Shift+Comma"
+
+[[contributes.keymaps]]
+command = "reply-thread"
+key = "Ctrl+Alt+Shift+Slash"
+mac = "Meta+Alt+Shift+Slash"
+
+[[contributes.keymaps]]
+command = "resolve-thread"
+key = "Ctrl+Alt+Shift+Enter"
+mac = "Meta+Alt+Shift+Enter"
+
 [[contributes.menus]]
 menu = "editor.context"
 command = "open-in-browser"
@@ -218,14 +240,12 @@ id = "reply-thread"
 title = "GitLab: Reply to Thread"
 category = "GitLab"
 when = "plugin.gleisdreieck.better-gitlab.branchMergeRequest"
-hidden = true
 
 [[contributes.commands]]
 id = "reply-resolve-thread"
 title = "GitLab: Reply and Resolve Thread"
 category = "GitLab"
 when = "plugin.gleisdreieck.better-gitlab.branchMergeRequest"
-hidden = true
 
 [[contributes.commands]]
 id = "resolve-thread"
