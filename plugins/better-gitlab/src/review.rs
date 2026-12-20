@@ -127,9 +127,43 @@ fn last_commits(ctx: &openidea_plugin::Invocation, refs: Option<&DiffRefs>) -> B
     git_ok(&project, &args).map(|log| parse_last_commits(&log)).unwrap_or_default()
 }
 
+/// [`last_commits`] in the repository at `root` (the GitLab Changes tool window has no window context).
+fn last_commits_at(root: &str, refs: Option<&DiffRefs>) -> BTreeMap<String, String> {
+    let Some(refs) = refs.filter(|r| [&r.base_sha, &r.head_sha].into_iter().all(|sha| safe::hex_sha(sha).is_ok())) else {
+        return BTreeMap::new();
+    };
+    let range = format!("{}..{}", refs.base_sha, refs.head_sha);
+    match crate::local_diff::run(root, &["log", "--name-only", "--no-renames", "--format=%x01%H", "-n", "1000", &range], 8 << 20) {
+        Ok(out) if out.status == Some(0) => parse_last_commits(&out.stdout),
+        _ => BTreeMap::new(),
+    }
+}
+
 /// What a file's viewed mark is compared with: its last commit, else the head.
 fn version<'a>(commits: &'a BTreeMap<String, String>, path: &str, head: &'a str) -> &'a str {
     commits.get(path).map(String::as_str).unwrap_or(head)
+}
+
+/// The files of `iid` marked viewed at their current version.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))] // the GitLab Changes tool window
+pub(crate) fn viewed_paths(root: &str, project: &str, iid: u64, refs: Option<&DiffRefs>) -> std::collections::BTreeSet<String> {
+    let marks = viewed(project, iid);
+    if marks.is_empty() {
+        return Default::default();
+    }
+    let commits = last_commits_at(root, refs);
+    let head = refs.map(|r| r.head_sha.as_str()).unwrap_or("");
+    marks.into_iter().filter(|(path, sha)| sha == version(&commits, path, head)).map(|(path, _)| path).collect()
+}
+
+/// Marks `path` viewed, or not viewed when it was; returns whether it is viewed now.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))] // the GitLab Changes tool window
+pub(crate) fn toggle_viewed(root: &str, project: &str, iid: u64, refs: Option<&DiffRefs>, path: &str) -> Result<bool, Error> {
+    let now = !viewed_paths(root, project, iid, refs).contains(path);
+    let head = refs.map(|r| r.head_sha.clone()).unwrap_or_default();
+    let sha = now.then(|| version(&last_commits_at(root, refs), path, &head).to_owned());
+    set_viewed(project, iid, path, sha)?;
+    Ok(now)
 }
 
 /// Files marked viewed, with the commit they were viewed at.
@@ -429,18 +463,6 @@ const LAYOUT_KEY: &str = "files-layout";
 /// The body kind of the Changes page (web/gitlab-mr.js).
 pub(crate) const CHANGES_KIND: &str = "gitlab-changes";
 
-/// Added and removed lines in a patch.
-fn line_counts(patch: &str) -> (usize, usize) {
-    let mut counts = (0, 0);
-    for line in patch.lines() {
-        match line.as_bytes().first() {
-            Some(b'+') => counts.0 += 1,
-            Some(b'-') => counts.1 += 1,
-            _ => {}
-        }
-    }
-    counts
-}
 
 fn files_as_list() -> bool {
     storage::get(LAYOUT_KEY).ok().flatten().as_deref() == Some("list")
@@ -504,7 +526,7 @@ impl GitLab {
         let rows: Vec<Value> = files
             .iter()
             .map(|file| {
-                let (added, deleted) = line_counts(&file.diff);
+                let (added, deleted) = crate::review_diff::line_counts(&file.diff);
                 serde_json::json!({
                     "path": file.new_path,
                     "oldPath": (file.old_path != file.new_path).then_some(&file.old_path),
@@ -595,7 +617,7 @@ impl GitLab {
         let so_far = self.background.changes_so_far(iid).and_then(|files| files.iter().find(|f| f.new_path == path || f.old_path == path).cloned());
         let file = match so_far {
             Some(file) => file,
-            None => crate::review_diff::changes(&repo.path, &details.mr)?
+            None => crate::review_diff::changes_local_first(&repo.path, &details.mr, Some(&crate::local_diff::root_for(&repo.status.root)))?
                 .into_iter()
                 .find(|f| f.new_path == path || f.old_path == path)
                 .ok_or("This file is not part of the merge request.")?,

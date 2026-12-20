@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.5 (2026-12-20)
+
+- **Fix review comments in the real code.** Use **Fix comments** in Details, or **GitLab: Address Review Comments**:
+  - it checks out the merge request's branch, or offers to pull it when it is behind;
+  - it opens the first unresolved thread in the normal editor at its line;
+  - the line follows your local edits: it is mapped from the commit the comment was made on through `git diff -U0`, and renamed files are followed;
+  - the status bar shows `💬 n/m` (click it for the next thread).
+- The thread card on the line now has **Reply…** (quick replies *Done.*, *Fixed in the latest push.*, *Won't fix: …*, or your text), **Reply & Resolve…**, **Resolve** and **Next Unresolved**. After an answer, the next thread opens (setting `addressNext`).
+- **GitLab: Next / Previous Unresolved Thread** open the local file at the thread's line while the branch is checked out.
+- **Details › Discussion** lists the threads in file and line order, with a progress line (*3 of 9 resolved*) and **Changed locally** on threads whose lines you edited since (likely fixed). Nothing is resolved automatically. `path:line` opens the local file; the diff icon opens the review diff.
+- **No duplicate diff tabs.** The changed files have one place, the **GitLab Changes** tool window (the IDE's own changes tree). It opens diffs the IDE's way: a click opens a preview tab that the next file replaces, a double-click keeps it, and a file already open is focused. Its rows show `+N −M`, unresolved threads and *✓ viewed*, folders with one child are folded together, and **Mark Viewed** marks the selected file. Details › Changes is gone; Details has a **Changes (N)** button for the window. Diffs opened from Discussion or by command still open a new tab each time: the host offers no reuse for those yet ([openidea#11762](https://github.com/l0ng-ai/openidea/issues/11762)).
+- The GitLab Changes window reads the changes from the local repository when it has the commits.
+
 ## 1.0.4 (2026-12-20)
 
 - **Changes from the local repository.** With `process:git`, the changed files and the contents shown in the diff viewer come from git (`git diff base head`, `git show`), as GitLab compares them (`diff_refs`). Commits the repository lacks are fetched by a git process left running: by id, else the merge request's ref. The plugin keeps answering clicks meanwhile, and GitLab's pages are shown until the fetch is done. Nothing is fetched in full; partial clones never download blobs behind the plugin's back; binary and large files (over 4 MiB) are not read. Without git, the API is used as before.

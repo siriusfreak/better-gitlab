@@ -606,7 +606,7 @@ fn the_current_branch_shows_its_merge_request_and_threads_in_the_editor() {
     assert_eq!(thread.range.start.line, 3);
     assert!(thread.after.as_deref().unwrap().contains("bob: Why? (1 reply)"));
     assert!(thread.markdown_hover.as_deref().unwrap().contains("**ann**"));
-    assert_eq!(thread.actions.iter().map(|a| a.command.as_str()).collect::<Vec<_>>(), ["open-thread-diff", "resolve-thread"]);
+    assert_eq!(thread.actions.iter().map(|a| a.command.as_str()).collect::<Vec<_>>(), ["reply-thread", "reply-resolve-thread", "resolve-thread", "next-unresolved-thread"]);
     let doc = Document { path: "/project/src/a.rs".into(), ..Document::default() };
     assert_eq!(plugin.line_markers(&doc)[0].line, 3);
 
@@ -3248,14 +3248,10 @@ fn section_buttons_list_the_sections_with_the_active_one_marked() {
     let view = plugin.render(DETAILS, None, &host.invocation()).unwrap();
 
     let ids: Vec<&str> = section_buttons(&view).into_iter().map(|(id, _)| id).collect();
-    assert_eq!(ids, ["section:overview", "section:discussion", "section:changes", "section:commits", "section:pipelines"]);
+    assert_eq!(ids, ["section:overview", "section:discussion", "section:commits", "section:pipelines"]);
     assert_eq!(section_buttons(&view)[0].1, "● Overview");
     assert_eq!(section_buttons(&view)[1].1, "Discussion (1)", "unresolved threads");
 
-    let view = changes_view(&mut plugin, &host).unwrap();
-
-    assert_eq!(section_buttons(&view)[0].1, "Overview");
-    assert_eq!(section_buttons(&view)[2].1, "● Changes (1)");
 }
 
 #[test]
@@ -5829,18 +5825,32 @@ mod change_rows {
     fn folders_come_once_before_their_files_and_flat_mode_puts_the_folder_in_the_detail() {
         let files = [file("src/b/x.rs"), file("src/a.rs"), FileDiff { old_path: "old.md".into(), new_path: "docs/new.md".into(), renamed_file: true, ..Default::default() }];
         let unresolved = BTreeMap::from([("src/a.rs".to_owned(), 2)]);
-        let rows = change_rows(&files, &unresolved, false);
+        let rows = change_rows(&files, &unresolved, &Default::default(), false);
         let keys: Vec<&str> = rows.iter().map(|r| r.key.as_str()).collect();
         assert_eq!(keys, ["dir:docs", "file:docs/new.md", "dir:src", "file:src/a.rs", "dir:src/b", "file:src/b/x.rs"]);
         assert_eq!(rows[1].label, "new.md ← old.md");
         assert_eq!(rows[1].file.as_ref().unwrap().1, "renamed");
-        assert_eq!(rows[3].detail.as_deref(), Some("2 unresolved"));
+        assert_eq!(rows[3].detail.as_deref(), Some("+0 −0 · 2 unresolved"));
         assert_eq!(rows[5].parent.as_deref(), Some("dir:src/b"));
         assert_eq!(rows[4].parent.as_deref(), Some("dir:src"));
 
-        let flat = change_rows(&files, &unresolved, true);
+        let flat = change_rows(&files, &unresolved, &Default::default(), true);
         assert!(flat.iter().all(|r| r.file.is_some() && r.parent.is_none()));
-        assert_eq!(flat.iter().find(|r| r.key == "file:src/a.rs").unwrap().detail.as_deref(), Some("src · 2 unresolved"));
+        assert_eq!(flat.iter().find(|r| r.key == "file:src/a.rs").unwrap().detail.as_deref(), Some("src · +0 −0 · 2 unresolved"));
+    }
+
+    #[test]
+    fn single_child_folders_fold_into_one_row_and_viewed_shows() {
+        let mut changed = file("services/billing/api/src/Main.kt");
+        changed.diff = "@@ -1 +1,2 @@\n-a\n+b\n+c\n".into();
+        let files = [changed, file("services/billing/api/README.md")];
+        let viewed = std::collections::BTreeSet::from(["services/billing/api/README.md".to_owned()]);
+        let rows = change_rows(&files, &BTreeMap::new(), &viewed, false);
+        let labels: Vec<&str> = rows.iter().map(|r| r.label.as_str()).collect();
+        assert_eq!(labels, ["services/billing/api", "README.md", "src", "Main.kt"]);
+        assert_eq!(rows[1].detail.as_deref(), Some("+0 −0 · ✓ viewed"));
+        assert_eq!(rows[3].detail.as_deref(), Some("+2 −1"));
+        assert_eq!(rows[1].parent.as_deref(), Some("dir:services/billing/api"));
     }
 }
 
@@ -5900,4 +5910,38 @@ fn a_list_with_long_descriptions_is_cached() {
     let cached = cache::load_list("g/p", "filter").expect("cached");
     assert_eq!(cached.mrs.len(), 80);
     assert!(cached.mrs[0].description.as_ref().unwrap().len() < 2100);
+}
+
+/// Address Review Comments: with the branch checked out, the threads open in the local file (not
+/// the diff), a quick reply with resolve posts both, and the walk moves on.
+#[test]
+fn addressing_comments_walks_threads_in_the_local_files_and_replies() {
+    let host = setup();
+    host.set_vcs_status(Some(status("feature")));
+    let mut plugin = GitLab::default();
+    plugin.handle_events(&[Event::VcsChanged("/project".into())], &host.invocation());
+    plugin.run_command("next-unresolved-thread", &host.invocation(), None).unwrap();
+    assert_eq!(host.opened_locations(), [("/project/src/a.rs".to_owned(), 3, 0)], "the working copy at the thread's line");
+    assert!(host.opened_review_diffs().is_empty(), "not the read-only diff");
+    assert_eq!(host.status_items()["gitlab-address"].text, "💬 1/1");
+
+    let thread = plugin.branch.as_ref().unwrap().threads[0].id.clone();
+    host.answer_next_prompt(Some(&["fixed"]));
+    let done = plugin.run_command("reply-resolve-thread", &host.invocation(), Some(&thread)).unwrap();
+    assert_eq!(done.as_deref(), Some("Replied and resolved."));
+    let posts: Vec<String> = host.requests().iter().filter(|r| r.method != "GET").map(|r| format!("{} {}", r.method, r.url)).collect();
+    assert!(posts.iter().any(|p| p.contains(&format!("/discussions/{thread}/notes"))), "{posts:?}");
+    assert!(posts.iter().any(|p| p.starts_with("PUT") && p.contains(&format!("/discussions/{thread}"))), "{posts:?}");
+    assert!(plugin.branch.as_ref().unwrap().threads.is_empty());
+}
+
+/// The GitLab Changes tool window opens files the IDE's way: one preview tab replaced by the next
+/// file, double-click pins it, a file already open is focused (`reviewInEditor`, keyed by the
+/// merge request, its head and the path).
+#[test]
+fn the_changes_window_lets_the_ide_reuse_diff_tabs() {
+    let manifest = include_str!("../plugin.toml");
+    let view = manifest.split("[[contributes.views]]").find(|block| block.contains("id = \"gitlab-changes\"")).expect("the view");
+    let block = view.split("\n[").next().unwrap();
+    assert!(block.contains("review = true") && block.contains("reviewInEditor = true"), "{block}");
 }

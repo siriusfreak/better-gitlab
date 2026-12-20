@@ -21,8 +21,9 @@ impl Section {
     pub const ALL: [Section; 9] = [Section::Overview, Section::Discussion, Section::Changes, Section::Files, Section::Commits, Section::Pipelines, Section::Description, Section::Timeline, Section::Drafts];
     /// The tabs Details shows; Description and Timeline live in Overview and Discussion now, and
     /// pending review comments in the review bar.
-    /// Files is part of Changes now (viewed marks on its rows).
-    pub const SHOWN: [Section; 5] = [Section::Overview, Section::Discussion, Section::Changes, Section::Commits, Section::Pipelines];
+    /// The changed files live in the GitLab Changes tool window (the IDE's changes tree, whose
+    /// diff tabs the IDE reuses); Details links to it from its header.
+    pub const SHOWN: [Section; 4] = [Section::Overview, Section::Discussion, Section::Commits, Section::Pipelines];
 
     pub fn id(self) -> &'static str {
         match self {

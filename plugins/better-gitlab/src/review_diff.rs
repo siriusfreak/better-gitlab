@@ -63,6 +63,22 @@ pub(crate) fn changes(project: &str, mr: &MergeRequest) -> Result<Vec<FileDiff>,
     Ok(files)
 }
 
+/// [`changes`], from the local repository at `root` first when it has both commits.
+pub(crate) fn changes_local_first(project: &str, mr: &MergeRequest, root: Option<&str>) -> Result<Vec<FileDiff>, Error> {
+    if let Some(files) = cached_changes(project, mr) {
+        return Ok(files);
+    }
+    if let (Some(root), Some(refs)) = (root, mr.diff_refs.as_ref())
+        && crate::local_diff::has_commits(root, &[&refs.head_sha, &refs.base_sha])
+        && let Ok(files) = crate::local_diff::diff(root, &refs.base_sha, &refs.head_sha)
+    {
+        crate::local_diff::remember_root(project, root);
+        store_changes(project, mr, files.clone());
+        return Ok(files);
+    }
+    changes(project, mr)
+}
+
 /// The changed files of `mr` at its head when memory or the cache has them: no request.
 pub(crate) fn cached_changes(project: &str, mr: &MergeRequest) -> Option<Vec<FileDiff>> {
     let head = head_sha(mr);
@@ -368,9 +384,23 @@ pub(crate) struct ChangeRow {
     pub detail: Option<String>,
 }
 
-/// Folders before their files, sorted; each file's detail counts its unresolved threads.
+/// Added and removed lines in a patch.
+pub(crate) fn line_counts(patch: &str) -> (usize, usize) {
+    let mut counts = (0, 0);
+    for line in patch.lines() {
+        match line.as_bytes().first() {
+            Some(b'+') => counts.0 += 1,
+            Some(b'-') => counts.1 += 1,
+            _ => {}
+        }
+    }
+    counts
+}
+
+/// Folders before their files, sorted, folders with a single child folder folded into one row
+/// ("src/main/java"); each file's detail: +/- lines, unresolved threads, viewed.
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-pub(crate) fn change_rows(files: &[FileDiff], unresolved: &BTreeMap<String, usize>, flat: bool) -> Vec<ChangeRow> {
+pub(crate) fn change_rows(files: &[FileDiff], unresolved: &BTreeMap<String, usize>, viewed: &std::collections::BTreeSet<String>, flat: bool) -> Vec<ChangeRow> {
     let mut rows: Vec<ChangeRow> = Vec::new();
     let mut folders: BTreeMap<String, ()> = BTreeMap::new();
     let mut sorted: Vec<&FileDiff> = files.iter().collect();
@@ -391,18 +421,51 @@ pub(crate) fn change_rows(files: &[FileDiff], unresolved: &BTreeMap<String, usiz
                 }
             }
         }
-        let threads = unresolved.get(&file.new_path).copied().unwrap_or(0);
-        let detail = match (flat, threads) {
-            (true, 0) => (!dir.is_empty()).then(|| dir.to_owned()),
-            (true, n) => Some(format!("{dir} · {n} unresolved")),
-            (false, 0) => None,
-            (false, n) => Some(format!("{n} unresolved")),
-        };
+        let mut parts: Vec<String> = Vec::new();
+        if flat && !dir.is_empty() {
+            parts.push(dir.to_owned());
+        }
+        parts.push(match (file.binary, file.too_large) {
+            (true, _) => "binary".into(),
+            (_, true) => "too large".into(),
+            _ => {
+                let (added, deleted) = line_counts(&file.diff);
+                format!("+{added} −{deleted}")
+            }
+        });
+        if let Some(n) = unresolved.get(&file.new_path).filter(|n| **n > 0) {
+            parts.push(format!("{n} unresolved"));
+        }
+        if viewed.contains(&file.new_path) {
+            parts.push("✓ viewed".into());
+        }
         let label = match file.renamed_file {
             true => format!("{name} ← {}", file.old_path),
             false => name.to_owned(),
         };
-        rows.push(ChangeRow { key: format!("file:{}", file.new_path), parent, label, file: Some((file.new_path.clone(), status(file))), detail });
+        rows.push(ChangeRow { key: format!("file:{}", file.new_path), parent, label, file: Some((file.new_path.clone(), status(file))), detail: Some(parts.join(" · ")) });
     }
+    fold_folders(&mut rows);
     rows
+}
+
+/// A folder whose only child is a folder becomes one row with it ("a/b/c").
+fn fold_folders(rows: &mut Vec<ChangeRow>) {
+    loop {
+        let mut children: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+        for (i, row) in rows.iter().enumerate() {
+            if let Some(parent) = &row.parent {
+                children.entry(parent.as_str()).or_default().push(i);
+            }
+        }
+        let fold = rows.iter().enumerate().find_map(|(i, row)| {
+            let kids = children.get(row.key.as_str())?;
+            (row.file.is_none() && kids.len() == 1 && rows[kids[0]].file.is_none()).then_some((i, kids[0]))
+        });
+        let Some((outer, inner)) = fold else { return };
+        let (label, parent) = (rows[outer].label.clone(), rows[outer].parent.clone());
+        rows[inner].label = format!("{label}/{}", rows[inner].label);
+        rows[inner].parent = parent;
+        rows.remove(outer);
+    }
 }

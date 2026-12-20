@@ -76,8 +76,11 @@ fn thread_decoration(text: &str, line: u32, d: &Discussion) -> ActionableDecorat
         markdown_hover: Some(hover),
         colors: None,
         actions: vec![
-            CardAction { icon: Some("diff".into()), label: "Open in Diff".into(), tooltip: Some("Reply and resolve in the diff viewer".into()), command: "open-thread-diff".into(), argument: Some(id.clone()) },
+            // At most four actions per card: Open in Diff stays on the Discussion page and as a command.
+            CardAction { icon: Some("review-comment".into()), label: "Reply…".into(), tooltip: Some("Done, Fixed, Won't fix, or your own text".into()), command: "reply-thread".into(), argument: Some(id.clone()) },
+            CardAction { icon: Some("check".into()), label: "Reply & Resolve…".into(), tooltip: None, command: "reply-resolve-thread".into(), argument: Some(id.clone()) },
             CardAction { icon: Some("check".into()), label: "Resolve".into(), tooltip: None, command: "resolve-thread".into(), argument: Some(id) },
+            CardAction { icon: None, label: "Next Unresolved".into(), tooltip: None, command: "next-unresolved-thread".into(), argument: None },
         ],
     }
 }

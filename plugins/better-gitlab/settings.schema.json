@@ -3,12 +3,17 @@
     "server": {
       "type": "string",
       "title": "GitLab server",
-      "description": "Host of a self-hosted server, e.g. gitlab.example.com (https://… URLs work too, with a port or a path such as https://gitlab.example.com:8443/gitlab); leave empty for gitlab.com. Allow net:setting:server under Permissions first: OpenIDEA then asks you to approve the host when you apply this value.",
+      "description": "Host of a self-hosted server, e.g. gitlab.example.com (https://\u2026 URLs work too, with a port or a path such as https://gitlab.example.com:8443/gitlab); leave empty for gitlab.com. Allow net:setting:server under Permissions first: OpenIDEA then asks you to approve the host when you apply this value.",
       "default": ""
     },
     "editorReview": {
       "type": "boolean",
       "title": "Show the current branch's unresolved merge request threads in the editor",
+      "default": true
+    },
+    "addressNext": {
+      "type": "boolean",
+      "title": "After replying to or resolving a thread from the editor, open the next unresolved thread",
       "default": true
     },
     "ciJobReferences": {

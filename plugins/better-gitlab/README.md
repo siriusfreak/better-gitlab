@@ -136,18 +136,29 @@ Descriptions, comments and diff comments render CommonMark: tables, task lists, 
 
 The review happens in the IDE's own diff viewer, as for a GitHub pull request:
 
-- The **GitLab Changes** tool window (left) shows the changed files of the merge request selected in the GitLab window as a tree, with each file's unresolved threads (*2 unresolved*). **Details › Changes** shows the same tree. Selecting a file previews its diff; double-clicking (or Enter) opens it in a diff tab named `!iid path @ commit`.
+- The **GitLab Changes** tool window (left) is the one place for the changed files of the merge request selected in the GitLab window. It is the IDE's own changes tree: file icons and status colours, `+N −M`, unresolved threads (*2 unresolved*), *✓ viewed*, folders with a single child folded together, a tree or a flat list. **Mark Viewed** marks the selected file. The **Changes (N)** button in Details opens the tool window.
+- Opening files works as in the IDE's Changes view: a single click opens a preview tab that the next file replaces; a double-click (or Enter) keeps the tab; opening a file that is already open focuses its tab.
 - The diff shows the merge request's threads on their lines, and your pending review comments. Comment on a line or a range, reply to a thread, resolve or unresolve it there.
 - Comments and replies go to your pending review while **Add to review** is on (the choice you made last in Details); otherwise they're posted at once. **Submit review** in Details publishes them.
 - A diff opened on an older commit refuses new comments and says so: open the file again.
-- In **Details › Discussion**, a thread's `path:line` opens the file's review diff; the file icon next to it opens the local file at that line instead.
+- In **Details › Discussion**, a thread's `path:line` opens the local file at that line in the editor; the diff icon next to it opens the file's review diff instead.
 - Comments in the diff viewer are plain text (the viewer doesn't render Markdown); Details › Discussion shows them rendered.
 
-![Details › Changes: the changed files with their unresolved threads](../../docs/screenshots/changes-tree-dark.png)
+![Details › Discussion: progress, threads in file order, Changed locally](../../docs/screenshots/address-dark.png)
 
 ### Review mode in the editor
 
-When the checked-out branch has an open merge request, its unresolved threads show at the end of their lines in open files: `💬 bob: Why is this needed? (1 reply)`. Hovering shows the whole conversation, rendered, with **Open in Diff** (reply and resolve there) and **Resolve**. A gutter marker sits on the same line. Turn it off with **Show the current branch's unresolved merge request threads in the editor**.
+When the checked-out branch has an open merge request, its unresolved threads show at the end of their lines in open files: `💬 bob: Why is this needed? (1 reply)`. Hovering shows the whole conversation, rendered, with **Reply…**, **Reply & Resolve…**, **Resolve** and **Next Unresolved**. A gutter marker sits on the same line. Turn it off with **Show the current branch's unresolved merge request threads in the editor**.
+
+### Address review comments
+
+To fix review comments in the real, editable code:
+
+1. In Details, click **Fix comments**, or run **GitLab: Address Review Comments**. If the merge request's branch isn't checked out, it offers to check it out; if it is behind its upstream, it offers to pull.
+2. The first unresolved thread opens in the normal editor at its line. Threads go in file and line order. The line follows your local edits: lines added or removed above it are counted (from `git diff` against the commit the comment was made on), and a renamed file is followed. The status bar shows where you are (`💬 3/9`); click it for the next thread.
+3. Fix the code. Then, in the thread's card at the end of the line, choose **Reply…** or **Reply & Resolve…**. The quick replies are *Done.*, *Fixed in the latest push.* and *Won't fix: …*, or write your own. **Resolve** resolves without a reply. After each answer the next unresolved thread opens (setting **After replying to or resolving a thread from the editor, open the next unresolved thread**).
+4. **GitLab: Next Unresolved Thread** / **Previous Unresolved Thread** move through the threads at any time. OpenIDEA 0.1.61 can't give plugin commands default shortcuts, so bind them in Settings › Keymap. Ctrl+Alt+Shift+. and Ctrl+Alt+Shift+, are free in every keymap OpenIDEA ships ([openidea#11763](https://github.com/l0ng-ai/openidea/issues/11763) asks for default plugin shortcuts).
+5. **Details › Discussion** is the list of all of them. It shows progress (*3 of 9 resolved*) and the threads in file and line order. A thread whose lines you edited since the comment shows **Changed locally** (likely fixed): reply or resolve it once you've pushed. Nothing is resolved automatically.
 
 ### Work with the current branch
 
@@ -252,9 +263,11 @@ Find them in Search Everywhere › Actions (⇧⇧) under **GitLab**; bind keys 
 | **GitLab: Create Merge Request** | Opens the **New Merge Request** tab (branches, title, description, assignee, reviewers, labels, squash, branch deletion, draft), then creates the merge request. | Tools |
 | **GitLab: Share Project** | Creates a GitLab project and pushes this repository to it. Needs a commit, a checked-out branch and no GitLab remote yet. | Tool window button, when there is no GitLab remote |
 | **GitLab: Show Current Branch's Merge Request** | Selects the current branch's merge request (also in the status bar item's menu). | — |
-| **GitLab: Next Unresolved Thread** / **GitLab: Previous Unresolved Thread** | Shows **Discussion** of the selected merge request and moves to the next or previous unresolved thread. | Alt+↓ / Alt+↑ in **Discussion** |
+| **GitLab: Address Review Comments** | Checks out (or pulls) the merge request's branch and opens its first unresolved thread in the editor. | Details button **Fix comments** |
+| **GitLab: Next Unresolved Thread** / **GitLab: Previous Unresolved Thread** | With the merge request's branch checked out, opens the next or previous unresolved thread's line in the local file. Otherwise, moves to it in **Discussion**. | Status bar `💬 n/m`, editor card **Next Unresolved**; Alt+↓ / Alt+↑ in **Discussion** |
 | **GitLab: Open Thread in Diff** | Opens a thread of the current branch's (or the selected) merge request in its review diff. | Editor hover card **Open in Diff** |
 | **GitLab: Resolve Thread** | Resolves a thread of the current branch's merge request. | Editor hover card **Resolve** |
+| **GitLab: Reply to Thread** / **Reply and Resolve Thread** | Quick reply (*Done.*, *Fixed in the latest push.*, *Won't fix: …*) or your own text, then the next thread. | Editor hover card **Reply…** / **Reply & Resolve…** |
 | **GitLab: Check Out Merge Request Branch** | Fetches only the selected merge request's branch and switches to it; asks to stash local changes; offers a worktree that already has the branch. | Merge Requests row context menu **Check Out Branch**, Details button **Check Out Branch** |
 | **GitLab: Open Merge Request in Worktree** | Adds a detached worktree for the merge request in a sibling folder. | — |
 | **GitLab: Open Existing Merge Request Worktree** | Opens a local worktree that matches the merge request's head, in a new window. Creates nothing. | Details › **More…** |
@@ -279,6 +292,7 @@ Settings › Plugins › Better GitLab.
 | GitLab.com account slot | `accountSlot` | `primary` | Which token to use: `primary` or `secondary`. |
 | GitLab server | `server` | empty (`https://gitlab.com`) | Host (`gitlab.example.com`) or HTTPS URL of a self-hosted GitLab. Its host is approved through `net:setting:server`. |
 | Show the current branch's unresolved merge request threads in the editor | `editorReview` | `true` | Threads as gutter markers and problems. |
+| After replying to or resolving a thread from the editor, open the next unresolved thread | `addressNext` | `true` | The walk through review comments moves on by itself. |
 | Edit and delete your own comments and react with emoji in the merge request details | `noteActions` | `true` | Comment actions in **Details**. |
 | Show the commits of the selected merge request and each commit's changes | `commitsView` | `true` | The **Commits** section. |
 | Show the pipelines and jobs of the selected merge request, with retry and cancel | `pipelineView` | `true` | The **Pipelines** section. |

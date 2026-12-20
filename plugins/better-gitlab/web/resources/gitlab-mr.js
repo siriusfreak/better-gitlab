@@ -108,12 +108,15 @@
     if (m.approvals.hasApproved) entries.push({ id: "unapprove", label: "Revoke approval", run: () => send({ gl: "unapprove" }) });
     else if (m.approvals.canApprove) entries.push({ id: "approve", label: "Approve", run: () => send({ gl: "approve" }) });
     if (m.merge.canMerge) entries.push({ id: "merge", label: "Merge", split: true, disabled: !m.merge.mergeable, title: m.merge.mergeable ? `Merge into ${m.target}` : (m.merge.status || "Not ready to merge"), run: opts => send({ gl: "merge", ...opts }) });
+    // Fixing review comments in the real code: checks the branch out (or pulls it), then walks the threads.
+    if (m.unresolved && m.canCheckout) entries.push({ id: "address", label: "Fix comments", title: `Check out ${m.localBranch} and go through the ${m.unresolved} unresolved ${m.unresolved === 1 ? "thread" : "threads"} in the editor`, run: () => send({ gl: "address" }) });
+    entries.push({ id: "changes", label: m.changes ? `Changes (${m.changes})` : "Changes", title: "The changed files in the GitLab Changes tool window", run: () => send({ gl: "changes-window" }) });
     entries.push({ id: "browser", label: "Open in browser", run: () => send({ gl: "browser" }) });
     const menuItems = (m.menu || []).map(item => ({ id: item.id, label: item.label, run: () => send({ gl: "menu", id: item.id }) }));
     const renderActions = () => {
       actions.replaceChildren();
       const narrow = root.clientWidth < 560, veryNarrow = root.clientWidth < 380;
-      const inline = entries.filter(e => e.primary || (!veryNarrow && (e.id === "merge" || e.id === "approve" || e.id === "unapprove")) || (!narrow && e.id === "browser"));
+      const inline = entries.filter(e => e.primary || (!veryNarrow && (e.id === "merge" || e.id === "approve" || e.id === "unapprove" || e.id === "address")) || (!narrow && (e.id === "browser" || e.id === "changes")));
       const overflow = entries.filter(e => !inline.includes(e)).concat(menuItems);
       for (const e of inline) {
         if (e.split) {
@@ -187,6 +190,15 @@
       bar.append(nav);
       main.append(bar);
 
+      if (m.resolvable) {
+        const done = m.resolvedCount || 0, total = m.resolvable;
+        const progress = el("div", null, "gl-progress"); progress.setAttribute("role", "status");
+        const meter = el("span", null, "gl-progress-bar"); const fill = el("span"); fill.style.width = `${Math.round(done * 100 / total)}%`; meter.append(fill);
+        progress.append(meter, el("span", `${done} of ${total} resolved`));
+        const changed = (m.threads || []).filter(t => t.changedLocally).length;
+        if (changed) progress.append(el("span", ` · ${changed} changed locally`, "gl-muted"));
+        main.append(progress);
+      }
       const list = el("div", null, "gl-threads");
       const threads = (m.threads || []).filter(t => {
         if (t.system) return !view.hideSystem;
@@ -223,11 +235,13 @@
       const collapsed = t.resolved && !expanded.has(t.id);
       const head = el("div", null, "gl-thread-head");
       if (t.path) {
-        const loc = btn(`${t.path}${t.line ? `:${t.line}` : ""}`, "gl-location", () => send({ gl: "open-location", thread: t.id }), "Open in the diff viewer, where you can reply and resolve");
-        const file = btn("", "gl-icon-button", () => send({ gl: "open-file", thread: t.id }), "Open the local file at this line");
-        file.setAttribute("aria-label", `Open ${t.path} at line ${t.line || 1}`);
-        file.append(bridge.icon("file") || el("span", "↗"));
-        head.append(loc, file);
+        // The working copy first (editable, followed through local edits); the diff as the alternative.
+        const loc = btn(`${t.path}${t.line ? `:${t.line}` : ""}`, "gl-location", () => send({ gl: "open-file", thread: t.id }), "Open the file at this line in the editor");
+        const diff = btn("", "gl-icon-button", () => send({ gl: "open-location", thread: t.id }), "Open in the diff viewer");
+        diff.setAttribute("aria-label", `Open ${t.path} in the diff viewer`);
+        diff.append(bridge.icon("diff") || el("span", "⇄"));
+        head.append(loc, diff);
+        if (t.changedLocally) { const hint = chip("Changed locally", "info"); hint.title = "You edited these lines since the comment: likely fixed. Reply or resolve when pushed."; head.append(hint); }
       } else head.append(el("span", "Merge request", "gl-muted"));
       if (t.resolvable) head.append(chip(t.resolved ? "Resolved" : "Unresolved", t.resolved ? "success" : "warning"));
       if (t.resolved) {

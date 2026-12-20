@@ -142,11 +142,30 @@ impl GitLab {
         let mr = &details.mr;
         // The same base the link check uses (`open_markdown_link`), so relative links open.
         let base = format!("{}/{}/-/merge_requests/{iid}", api::server(), repo.path);
-        let threads: Vec<&Discussion> = self.threads.get(&iid).map(|t| t.iter().filter(|d| !d.notes.is_empty()).collect()).unwrap_or_default();
+        let mut threads: Vec<&Discussion> = self.threads.get(&iid).map(|t| t.iter().filter(|d| !d.notes.is_empty()).collect()).unwrap_or_default();
+        // File and line order: the order Address Review Comments walks them in.
+        threads.sort_by(|a, b| {
+            let at = |d: &Discussion| d.notes.first().and_then(|n| n.location()).map(|(p, l)| (p.to_owned(), l));
+            match (at(a), at(b)) {
+                (Some(x), Some(y)) => x.cmp(&y),
+                (Some(_), None) => std::cmp::Ordering::Less,
+                (None, Some(_)) => std::cmp::Ordering::Greater,
+                (None, None) => std::cmp::Ordering::Equal,
+            }
+        });
         let unresolved = threads.iter().filter(|d| d.resolvable() && !d.resolved()).count();
         let local = branch::local_branch(mr);
         let window = is_window_repository(&repo, ctx);
         let checked_out = window && repo.status.branch.as_deref() == Some(local.as_str());
+        // With the branch checked out: threads whose lines were edited locally since (likely fixed).
+        let changed = match checked_out {
+            true => {
+                let head = details.mr.diff_refs.as_ref().map(|r| r.head_sha.clone()).unwrap_or_default();
+                let all: Vec<Discussion> = threads.iter().filter(|d| d.resolvable() && !d.resolved()).map(|d| (*d).clone()).collect();
+                crate::address::changed_locally(&crate::local_diff::root_for(&repo.status.root), &head, &all)
+            }
+            false => Default::default(),
+        };
         let given = details.approvals.approved_by.len();
         let can_merge = mr.user.as_ref().is_some_and(|u| u.can_merge);
         let merge_status = mr.detailed_merge_status.as_deref().unwrap_or("");
@@ -217,7 +236,14 @@ impl GitLab {
             "me": me,
             "replyAsDraft": preference(AS_DRAFT_KEY, true),
             "reactions": safe::EMOJIS.iter().take(4).map(|name| json!({"name": name, "glyph": emoji_glyph(name)})).collect::<Vec<_>>(),
-            "threads": threads.iter().map(|t| thread_json(t, &me, &base)).collect::<Vec<_>>(),
+            "threads": threads.iter().map(|t| {
+                let mut json = thread_json(t, &me, &base);
+                json["changedLocally"] = Value::Bool(changed.contains(&t.id));
+                json
+            }).collect::<Vec<_>>(),
+            "resolvable": threads.iter().filter(|d| d.resolvable()).count(),
+            "resolvedCount": threads.iter().filter(|d| d.resolvable() && d.resolved()).count(),
+            "changes": self.diffs.as_ref().filter(|(i, _)| *i == iid).map(|(_, f)| f.len()),
             "menu": menu.iter().map(|(id, label)| json!({"id": id, "label": label})).collect::<Vec<_>>(),
             "message": self.status,
             "updating": stale,
@@ -402,11 +428,20 @@ impl GitLab {
                 None
             }
             "open-file" => {
+                // The working copy at the thread's line, followed through local edits.
                 let thread = text("thread");
-                let found = self.threads.get(&iid).and_then(|t| t.iter().find(|d| d.id == thread)).and_then(|d| d.notes.first());
-                let (path, line) = found.and_then(|n| n.location()).ok_or(Error::Stale)?;
-                host::open_location(&format!("{}/{}", repo.status.root, safe::repo_file_path(path)?), line.saturating_sub(1), 0)?;
+                let found = self.threads.get(&iid).and_then(|t| t.iter().find(|d| d.id == thread)).cloned().ok_or(Error::Stale)?;
+                self.open_thread_locally(ctx, &found)?;
+                self.address_current = Some(found.id.clone());
                 None
+            }
+            "address" => {
+                self.address_review(ctx)?;
+                return Ok(true);
+            }
+            "changes-window" => {
+                host::reveal_view(crate::native_review_view())?;
+                return Ok(true);
             }
             "link" => {
                 self.open_markdown_link(ctx, &text("url"))?;

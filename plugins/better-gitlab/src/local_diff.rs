@@ -128,6 +128,21 @@ pub(crate) fn set_test_root(root: Option<&str>) {
     TEST_ROOT.with(|r| *r.borrow_mut() = root.map(str::to_owned));
 }
 
+thread_local! {
+    /// The workspace repository of each GitLab project, as the window last resolved it.
+    static WORKSPACE: std::cell::RefCell<std::collections::BTreeMap<String, String>> = const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
+}
+
+pub(crate) fn note_workspace(project: &str, root: &str) {
+    WORKSPACE.with(|w| w.borrow_mut().insert(project.to_owned(), root.to_owned()));
+}
+
+/// The repository root of `project` in this window (for the GitLab Changes tool window).
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub(crate) fn workspace_of(project: &str) -> Option<String> {
+    WORKSPACE.with(|w| w.borrow().get(project).cloned()).map(|root| root_for(&root))
+}
+
 pub(crate) fn remember_root(project: &str, root: &str) {
     ROOTS.with(|r| r.borrow_mut().insert(project.to_owned(), root.to_owned()));
 }

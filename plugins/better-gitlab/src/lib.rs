@@ -4,6 +4,7 @@
 //! the editor, checkout, clone and share, Open on GitLab / Copy Link and
 //! Create Snippet.
 
+mod address;
 mod api;
 mod background;
 mod local_diff;
@@ -223,7 +224,9 @@ struct Repo {
 fn gitlab_project(ctx: &Invocation) -> Result<Repo, Error> {
     let project = ctx.project().ok_or("No project is open.")?;
 
-    workspace::resolve(&project)
+    let repo = workspace::resolve(&project)?;
+    local_diff::note_workspace(&repo.path, &repo.status.root);
+    Ok(repo)
 }
 
 /// The repository of an editor file or selection: the workspace repository containing it,
@@ -478,6 +481,8 @@ struct Details {
 pub struct GitLab {
     /// GitLab reads that run between the user's actions, one request at a time.
     background: background::Background,
+    /// The thread the walk through unresolved threads is at (Address Review Comments).
+    address_current: Option<String>,
     /// The merge request whose Details show only what the list knew, until the rest is read.
     details_partial: Option<u64>,
     /// Files showing review thread decorations.
@@ -1578,6 +1583,10 @@ impl Plugin for GitLab {
         self.retire_job_snapshots();
         let _ = host::set_context("mrSelected", Self::selected().is_some());
         let _ = host::set_context("pendingFolder", repo::has_pending_folder());
+        // Changes and Files moved to the GitLab Changes tool window: Details opens on Overview.
+        if matches!(sections::Section::stored(), sections::Section::Changes | sections::Section::Files) {
+            let _ = storage::set(sections::SECTION_KEY, sections::Section::Overview.id());
+        }
         Ok(())
     }
 
@@ -1624,7 +1633,18 @@ impl Plugin for GitLab {
             "checkout-source-cli" => return self.checkout_source_cli(ctx),
             "checkout-merge-request" => return self.check_out_merge_request(ctx, arg),
             "open-thread-diff" => return self.open_thread_diff(ctx, arg.ok_or("Choose a thread in the editor or the GitLab window.")?).map(|_| None),
-            "resolve-thread" => return self.resolve_branch_thread(ctx, arg.ok_or("Choose a thread in the editor.")?),
+            "resolve-thread" => {
+                let done = self.resolve_branch_thread(ctx, arg.ok_or("Choose a thread in the editor.")?)?;
+                self.after_resolve(ctx);
+                return Ok(done);
+            }
+            "address-review-comments" => return self.address_review(ctx),
+            "reply-thread" => return self.reply_thread(ctx, arg.ok_or("Choose a thread in the editor.")?, false),
+            "reply-resolve-thread" => return self.reply_thread(ctx, arg.ok_or("Choose a thread in the editor.")?, true),
+            // With the merge request's branch checked out: the thread's line in the local file.
+            "next-unresolved-thread" | "previous-unresolved-thread" if self.branch.as_ref().is_some_and(|b| !address::in_order(&b.threads).is_empty()) => {
+                return self.step_thread(ctx, id == "next-unresolved-thread");
+            }
             "next-unresolved-thread" | "previous-unresolved-thread" => {
                 if Self::selected().is_none() {
                     return Err("Select a merge request in the GitLab window first.".into());
@@ -2647,6 +2667,11 @@ impl Providers for GitLab {
     fn code_actions(&mut self, doc: &Document, selection: Range) -> Vec<CodeAction> {
         self.suggestion_actions(doc, selection)
     }
+}
+
+/// The GitLab Changes tool window (the IDE's changes tree).
+fn native_review_view() -> &'static str {
+    "gitlab-changes"
 }
 
 /// The version in plugin.toml.
