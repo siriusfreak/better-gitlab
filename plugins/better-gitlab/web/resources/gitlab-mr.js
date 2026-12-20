@@ -61,7 +61,7 @@
     title.append(el("span", m.title, "gl-title-text"), el("span", ` !${m.iid}`, "gl-iid"));
     title.title = `${m.title} !${m.iid}`;
     titleRow.append(title);
-    if (m.updating) { const u = el("span", "Updating…", "gl-updating"); u.setAttribute("role", "status"); titleRow.append(u); }
+    if (m.updating) { const u = el("span", m.loading ? "Loading…" : "Updating…", "gl-updating"); u.setAttribute("role", "status"); titleRow.append(u); }
     header.append(titleRow);
 
     const meta = el("div", null, "gl-meta");
@@ -80,7 +80,8 @@
     const checks = el("div", null, "gl-checks");
     if (m.pipeline) checks.append(chip(m.pipeline.label, pipelineTone(m.pipeline.status), () => send({ gl: "pipeline" }), "Open the pipeline"));
     const needed = m.approvals.given + m.approvals.left;
-    checks.append(chip(needed ? `Approvals ${m.approvals.given}/${needed}` : `Approved by ${m.approvals.given}`, m.approvals.left === 0 ? "success" : "warning", null, m.approvals.by.length ? `Approved by ${m.approvals.by.join(", ")}` : "No approvals yet"));
+    if (m.loading) checks.append(chip("Loading approvals…", "neutral"));
+    else checks.append(chip(needed ? `Approvals ${m.approvals.given}/${needed}` : `Approved by ${m.approvals.given}`, m.approvals.left === 0 ? "success" : "warning", null, m.approvals.by.length ? `Approved by ${m.approvals.by.join(", ")}` : "No approvals yet"));
     if (m.unresolved) checks.append(chip(`${m.unresolved} unresolved ${m.unresolved === 1 ? "thread" : "threads"}`, "warning", () => jumpToUnresolved(), "Show the first unresolved thread"));
     if (m.conflicts) checks.append(chip("Conflicts", "danger", null, "The source branch conflicts with the target"));
     if (m.merge.status && !m.conflicts) checks.append(chip(m.merge.status, m.merge.mergeable ? "success" : "neutral"));
@@ -184,7 +185,10 @@
         if (view.filter === "mine") return t.notes.some(n => n.own);
         return true;
       });
-      if (!threads.length) {
+      if (m.loading && !(m.threads || []).length) {
+        const loading = el("div", "Loading threads…", "gl-empty gl-loading"); loading.setAttribute("role", "status");
+        list.append(loading);
+      } else if (!threads.length) {
         const empty = el("div", null, "gl-empty");
         empty.append(el("strong", view.filter === "unresolved" ? "No unresolved threads" : "No threads to show"));
         empty.append(el("p", view.filter === "unresolved" ? "Everything is resolved. Show All to read the resolved ones." : "Change the filter to see more.", "gl-muted"));

@@ -71,6 +71,7 @@ fn comparison(snapshot: &cache::DetailsSnapshot, path: &str) -> String {
 
 impl GuestReviewView for Pane {
     fn render(&self, _: &Invocation) -> Result<Review, Error> {
+        let _timing = crate::timing::begin("changes-window render");
         crate::api::begin_budget();
         let Some((_, snapshot, files)) = self.load()? else {
             return Ok(Review {
@@ -122,6 +123,7 @@ impl GuestReviewView for Pane {
     }
 
     fn handle(&self, event: Event, _: &Invocation) -> Result<(), Error> {
+        let _timing = crate::timing::begin("changes-window action");
         crate::api::begin_budget();
         match event {
             Event::Tree(ViewEvent::Activate(key)) => {
@@ -173,6 +175,7 @@ impl GuestReviewView for Pane {
     }
 
     fn read_preview(&self, target: Target, _: &Invocation) -> Result<Preview, Error> {
+        let _timing = crate::timing::begin("changes-window preview");
         crate::api::begin_budget();
         let Some((selected, snapshot, files)) = self.load()? else { return Err(Error::Stale) };
         let path = target.row_key.strip_prefix("file:").unwrap_or_default();

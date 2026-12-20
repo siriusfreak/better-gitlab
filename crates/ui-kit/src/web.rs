@@ -372,6 +372,15 @@ pub fn with_background_poll(content: Body, interval_ms: u32, message: Value) -> 
     Body::Other { kind, data: data.to_string() }
 }
 
+/// [`with_background_poll`], sent only once the user has not clicked, typed or scrolled for
+/// `quiet_ms`: the user's own requests go first.
+pub fn with_quiet_background_poll(content: Body, interval_ms: u32, quiet_ms: u32, message: Value) -> Body {
+    let mut data = body(content);
+    let kind = data["kind"].as_str().unwrap_or("message").to_owned();
+    data["backgroundPoll"] = json!({"intervalMs": interval_ms, "quietMs": quiet_ms, "message": message});
+    Body::Other { kind, data: data.to_string() }
+}
+
 fn contains_key(body: &Body, key: &str) -> bool {
     match body {
         Body::Tree(rows) => rows.iter().any(|r| r.key == key),

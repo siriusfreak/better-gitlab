@@ -19,11 +19,8 @@ use crate::{
 };
 
 pub(crate) const KIND: &str = "gitlab-mr";
-/// How many merge requests of the list a refresh prepares in the background, at most.
+/// How many merge requests of the list the background prepares after the list is updated.
 pub(crate) const PREFETCH: usize = 10;
-/// The time a background refresh may spend preparing other merge requests. The plugin answers one
-/// call at a time, so a click made meanwhile waits for it: keep it short.
-const PREFETCH_SECS: u64 = 4;
 
 /// Bots: GitLab's own flag, else the usual naming of bot accounts.
 fn is_bot(user: &api::User) -> bool {
@@ -61,6 +58,7 @@ fn thread_json(thread: &Discussion, me: &str, base: &str) -> Value {
 impl GitLab {
     pub(crate) fn apply_snapshot(&mut self, snapshot: DetailsSnapshot) {
         let iid = snapshot.mr.iid;
+        self.details_partial = None;
         self.threads.insert(iid, snapshot.discussions);
         self.details_at = Some((iid, snapshot.at));
         self.details = Some(Details {
@@ -73,6 +71,9 @@ impl GitLab {
     }
 
     fn snapshot(&self, iid: u64) -> Option<DetailsSnapshot> {
+        if self.details_partial == Some(iid) {
+            return None;
+        }
         let details = self.details.as_ref().filter(|d| d.mr.iid == iid)?;
         Some(DetailsSnapshot {
             at: self.details_at.filter(|(i, _)| *i == iid).map_or(0, |(_, at)| at),
@@ -96,37 +97,6 @@ impl GitLab {
         Ok(())
     }
 
-    /// Prepares Details of the list's first merge requests (and the current branch's) that the cache
-    /// lacks or holds old, one after another, within [`PREFETCH_SECS`].
-    pub(crate) fn prefetch(&mut self, project: &str, task: &host::Task) -> usize {
-        let started = cache::now_secs();
-        let mut wanted: Vec<u64> = self.branch.as_ref().and_then(|b| b.mr.as_ref()).map(|mr| mr.iid).into_iter().collect();
-        wanted.extend(self.list.iter().take(PREFETCH).map(|mr| mr.iid));
-        wanted.dedup();
-        let mut done = 0;
-        for (n, iid) in wanted.iter().enumerate() {
-            if cache::now_secs().saturating_sub(started) >= PREFETCH_SECS || task.is_cancelled() {
-                break;
-            }
-            let fresh = cache::load_details(project, *iid).is_some_and(|s| {
-                cache::now_secs().saturating_sub(s.at) < cache::FRESH_SECS * 5
-                    && self.list.iter().find(|mr| mr.iid == *iid).is_none_or(|mr| mr.updated_at == s.mr.updated_at)
-            });
-            if fresh {
-                continue;
-            }
-            task.report(n as u32, Some(wanted.len() as u32), Some(&format!("Preparing !{iid}")));
-            match cache::fetch_details(project, *iid) {
-                Ok(snapshot) => {
-                    cache::save_details(project, &snapshot);
-                    done += 1;
-                }
-                Err(_) => break,
-            }
-        }
-        done
-    }
-
     /// Loads Details of `iid`: memory, else the cache (`true`: shown from the cache, refresh it), else GitLab.
     pub(crate) fn load_details_cached(&mut self, project: &str, iid: u64) -> Result<bool, Error> {
         if self.details.as_ref().is_some_and(|d| d.mr.iid == iid) {
@@ -134,6 +104,24 @@ impl GitLab {
         }
         if let Some(snapshot) = cache::load_details(project, iid) {
             self.apply_snapshot(snapshot);
+            return Ok(true);
+        }
+        // Not read yet: shown at once from the list (title, author, branches, description), the
+        // rest arrives in the background.
+        let listed = self.list.iter().find(|mr| mr.iid == iid).cloned().or_else(|| {
+            // After a restart the list may not be shown yet: its cached copy has the merge request too.
+            let key = format!("{}&{}", crate::filter(), crate::extra_filter());
+            cache::load_list(project, &key)?.mrs.into_iter().find(|mr| mr.iid == iid)
+        });
+        if let Some(mr) = listed {
+            let known_threads = self.threads.get(&iid).cloned();
+            let partial_threads = known_threads.is_none();
+            self.apply_snapshot(DetailsSnapshot { at: 0, mr, approvals: Default::default(), drafts: Vec::new(), discussions: known_threads.unwrap_or_default() });
+            if partial_threads {
+                self.threads.remove(&iid);
+            }
+            self.details_partial = Some(iid);
+            self.background.want_details(iid);
             return Ok(true);
         }
         let _task = host::begin_task("Loading merge request", false);
@@ -148,6 +136,7 @@ impl GitLab {
         };
         let repo = gitlab_project(ctx)?;
         let stale = self.load_details_cached(&repo.path, iid)?;
+        let loading = self.details_partial == Some(iid);
         let me = self.me().map(|me| me.username).unwrap_or_default();
         let details = self.details.as_ref().ok_or("The merge request is not loaded; refresh it.")?;
         let mr = &details.mr;
@@ -232,12 +221,13 @@ impl GitLab {
             "menu": menu.iter().map(|(id, label)| json!({"id": id, "label": label})).collect::<Vec<_>>(),
             "message": self.status,
             "updating": stale,
+            // Only the list's data so far: approvals, merge state and threads are still being read.
+            "loading": loading,
         });
+        if stale {
+            self.background.want_details(iid);
+        }
         let body = Body::Other { kind: KIND.into(), data: data.to_string() };
-        let body = match stale {
-            true => ui_kit::web::with_background_poll(body, 150, json!({"gl": "refresh", "iid": iid})),
-            false => body,
-        };
         Ok(View::new(body))
     }
 
@@ -257,11 +247,8 @@ impl GitLab {
         let text = |key: &str| message[key].as_str().unwrap_or("").to_owned();
 
         if action == "refresh" {
-            let task = host::begin_task("Updating merge request", false);
-            let result = self.refresh_details(&repo.path, iid);
+            self.background.want_details(iid);
             refresh_mr_view(DETAILS);
-            result?;
-            self.prefetch(&repo.path, &task);
             return Ok(true);
         }
 
@@ -535,7 +522,7 @@ impl GitLab {
         }
         self.list_fresh = Some(wanted);
         refresh_mr_view(crate::LIST);
-        self.prefetch(&repo.path, &task);
+        drop(task);
         Ok(())
     }
 }

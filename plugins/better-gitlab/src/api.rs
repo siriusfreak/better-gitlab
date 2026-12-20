@@ -519,7 +519,10 @@ pub(crate) fn host_not_allowed() -> String {
 
 /// [`host::fetch`] with a refused host turned into [`host_not_allowed`].
 fn fetch(request: &HttpRequest) -> Result<openidea_plugin::HttpResponse, Error> {
-    host::fetch(request).map_err(|e| match e {
+    let started = std::time::Instant::now();
+    let response = host::fetch(request);
+    crate::timing::request(started, response.as_ref().map_or(0, |r| r.body.len()));
+    response.map_err(|e| match e {
         Error::Denied(capability) if capability.starts_with("net") => Error::Invalid(host_not_allowed()),
         other => other,
     })
@@ -572,6 +575,8 @@ fn rest(method: &str, path: &str, body: Option<Value>) -> Result<Value, Error> {
 }
 
 const MAX_PAGES: usize = 10;
+/// Changed files per page when read in the background: small pages, so a click waits less for one.
+const DIFFS_PER_PAGE: usize = 50;
 /// For all the lists of one task, checked before every page; a page can take up to 20 s, so the task ends by 55 s, under its 60 s limit.
 const PAGING_BUDGET_SECS: u64 = 35;
 
@@ -679,6 +684,9 @@ pub(crate) fn paged_until<T: DeserializeOwned>(path: &str, per_page: usize, now:
 
     Ok(all)
 }
+
+/// The resource events the timeline shows.
+pub const EVENT_KINDS: [&str; 3] = ["state", "label", "milestone"];
 
 pub fn current_user() -> Result<User, Error> {
     parse(rest("GET", "/user", None)?)
@@ -840,6 +848,19 @@ impl Project<'_> {
         paged(&self.mr(iid, "/diffs"), 100)
     }
 
+    /// One page of the changed files, and whether more follow: background loading reads one per step.
+    pub fn diffs_page(&self, iid: u64, page: usize) -> Result<(Vec<FileDiff>, bool), Error> {
+        let files: Vec<FileDiff> = parse(rest("GET", &self.mr(iid, &format!("/diffs?per_page={DIFFS_PER_PAGE}&page={page}")), None)?)?;
+        let more = files.len() >= DIFFS_PER_PAGE && page < MAX_PAGES;
+        Ok((files, more))
+    }
+
+    /// The `kind` (state, label, milestone) events of `iid`.
+    pub fn events_of(&self, iid: u64, kind: &str) -> Result<Vec<TimelineEvent>, Error> {
+        let list: Vec<Value> = parse(rest("GET", &self.mr(iid, &format!("/resource_{kind}_events?per_page=100")), None)?)?;
+        Ok(list.iter().map(|e| timeline_event(kind, e)).collect())
+    }
+
     /// Newest first, as GitLab lists them.
     pub fn mr_commits(&self, iid: u64) -> Result<Vec<Commit>, Error> {
         paged(&self.mr(iid, "/commits"), 100)
@@ -860,7 +881,10 @@ impl Project<'_> {
         let timeout_ms=DEADLINE.get().map(|deadline|deadline.saturating_sub(now_secs()).saturating_mul(1000).min(20_000) as u32).unwrap_or(20_000);
         if timeout_ms==0 {return Err("Job trace request budget exhausted; retry explicitly.".into());}
         let timeout_ms=callback_timeout_ms(timeout_ms)?;
-        let response=host::fetch(&HttpRequest{method:"GET".into(),url:format!("{}/api/v4{}",server(),self.path(&format!("/jobs/{job_id}/trace"))),headers:vec![("Authorization".into(),authorization(&server())?)],body:None,timeout_ms:Some(timeout_ms)}).map_err(|e|match e {Error::Denied(_)=>Error::Invalid(host_not_allowed()),_=>Error::Failed("Job trace request failed. Retry explicitly.".into())})?;
+        let started=std::time::Instant::now();
+        let response=host::fetch(&HttpRequest{method:"GET".into(),url:format!("{}/api/v4{}",server(),self.path(&format!("/jobs/{job_id}/trace"))),headers:vec![("Authorization".into(),authorization(&server())?)],body:None,timeout_ms:Some(timeout_ms)});
+        crate::timing::request(started,response.as_ref().map_or(0,|r|r.body.len()));
+        let response=response.map_err(|e|match e {Error::Denied(_)=>Error::Invalid(host_not_allowed()),_=>Error::Failed("Job trace request failed. Retry explicitly.".into())})?;
         require_read_budget()?;
         if response.status!=200 {return Err(Error::Failed(format!("Job trace unavailable (HTTP {}). Retry explicitly or open on GitLab.",response.status)));}
         if response.body.len()>1<<20 {return Err("Job trace exceeds the 1 MiB plugin acceptance limit; host transfer cap is 8MiB.".into());}
@@ -914,7 +938,7 @@ impl Project<'_> {
     pub fn events(&self, iid: u64) -> Result<Vec<TimelineEvent>, Error> {
         let mut events = Vec::new();
 
-        for kind in ["state", "label", "milestone"] {
+        for kind in EVENT_KINDS {
             let list: Vec<Value> = parse(rest("GET", &self.mr(iid, &format!("/resource_{kind}_events?per_page=100")), None)?)?;
             events.extend(list.iter().map(|e| timeline_event(kind, e)));
         }

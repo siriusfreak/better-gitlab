@@ -96,6 +96,18 @@ fn status(branch: &str) -> RepositoryStatus {
     }
 }
 
+/// Runs the background reading to its end, as the page's poll does while the user is idle.
+fn settle(plugin: &mut GitLab, host: &MockHost) {
+    for _ in 0..200 {
+        if !plugin.background.has_work() {
+            return;
+        }
+        plugin.background.quiet();
+        plugin.background_step(&host.invocation());
+    }
+    panic!("the background never finished");
+}
+
 fn setup() -> MockHost {
     let host = MockHost::install().with_capabilities(CAPS);
     host.set_secret("token", "glpat-x");
@@ -247,6 +259,7 @@ fn the_timeline_interleaves_threads_and_events_until_hidden() {
     plugin.render(LIST, None, &host.invocation()).unwrap();
 
     plugin.handle(LIST, ViewEvent::Expand("mr:7".into()), &host.invocation()).unwrap();
+    settle(&mut plugin, &host);
     let view = plugin.render(LIST, None, &host.invocation()).unwrap();
 
     let Body::Tree(items) = &view.body else { panic!("{view:?}") };
@@ -271,6 +284,7 @@ fn a_thread_with_replies_opens_and_closes() {
     let mut plugin = GitLab::default();
     plugin.render(LIST, None, &host.invocation()).unwrap();
     plugin.handle(LIST, ViewEvent::Expand("mr:7".into()), &host.invocation()).unwrap();
+    settle(&mut plugin, &host);
     let thread = |plugin: &mut GitLab| {
         let view = plugin.render(LIST, None, &host.invocation()).unwrap();
         let Body::Tree(items) = view.body else { panic!("{view:?}") };
@@ -291,6 +305,7 @@ fn activating_a_diff_thread_opens_its_line() {
     let mut plugin = GitLab::default();
     plugin.render(LIST, None, &host.invocation()).unwrap();
     plugin.handle(LIST, ViewEvent::Expand("mr:7".into()), &host.invocation()).unwrap();
+    settle(&mut plugin, &host);
 
     plugin.handle(LIST, ViewEvent::Activate("d:7:d1".into()), &host.invocation()).unwrap();
 
@@ -3281,6 +3296,8 @@ fn clicking_a_section_button_switches_the_view_and_stores_it() {
 
     assert_eq!(storage::get(sections::SECTION_KEY).unwrap().as_deref(), Some("changes"));
     assert!(host.refreshed_views().contains(&LIST.to_owned()));
+    plugin.render(DETAILS, None, &host.invocation()).unwrap();
+    settle(&mut plugin, &host);
     let view = plugin.render(DETAILS, None, &host.invocation()).unwrap();
     assert!(matches!(view.body, Body::Tree(_)), "the changed files: {view:?}");
 }
@@ -4965,6 +4982,7 @@ fn thread_titles_skip_html_comments() {
     let mut plugin = GitLab::default();
     plugin.render(LIST, None, &host.invocation()).unwrap();
     plugin.handle(LIST, ViewEvent::Expand("mr:7".into()), &host.invocation()).unwrap();
+    settle(&mut plugin, &host);
     let view = plugin.render(LIST, None, &host.invocation()).unwrap();
     let Body::Tree(items) = &view.body else { panic!("{view:?}") };
     let labels: Vec<&str> = items.iter().map(|item| item.label.as_str()).collect();
@@ -5030,6 +5048,7 @@ mod activation {
         let mut plugin = GitLab::default();
         send(&mut plugin, &host, LIST, 1, serde_json::json!({"op":"render"}));
         send(&mut plugin, &host, LIST, 2, serde_json::json!({"op":"event","event":{"kind":"expand","key":"mr:7"}}));
+        settle(&mut plugin, &host);
 
         let reply = send(&mut plugin, &host, LIST, 3, serde_json::json!({"op":"event","event":{"kind":"activate","key":"d:7:d1"}}));
 
@@ -5046,6 +5065,7 @@ fn selecting_a_merge_request_does_not_expand_its_row() {
     plugin.render(LIST, None, &host.invocation()).unwrap();
     plugin.handle(LIST, ViewEvent::Select("mr:7".into()), &host.invocation()).unwrap();
     plugin.render(DETAILS, None, &host.invocation()).unwrap();
+    settle(&mut plugin, &host);
 
     let view = plugin.render(LIST, None, &host.invocation()).unwrap();
     let Body::Tree(items) = &view.body else { panic!("{view:?}") };
@@ -5053,6 +5073,7 @@ fn selecting_a_merge_request_does_not_expand_its_row() {
     assert!(!items[0].expanded);
 
     plugin.handle(LIST, ViewEvent::Expand("mr:7".into()), &host.invocation()).unwrap();
+    settle(&mut plugin, &host);
     let view = plugin.render(LIST, None, &host.invocation()).unwrap();
     let Body::Tree(items) = &view.body else { panic!("{view:?}") };
     assert!(items.len() > 1 && items[0].expanded);
@@ -5413,6 +5434,33 @@ mod mr_page {
         assert!(posts(&host, "/approve").is_empty());
     }
 
+    /// One background step, as the page's poll asks for it while the user is idle.
+    fn tick(plugin: &mut GitLab, host: &MockHost, view: &str) {
+        plugin.background.quiet();
+        let wrapped = serde_json::json!({"channel":"ui-kit","sequence":0,"targetView":view,"frameId":FRAME,"project":"/project",
+            "op":"opaque-message","message":serde_json::json!({"gl":"tick","_backgroundPoll":"p1"}).to_string()});
+        plugin.handle(view, ViewEvent::Message(wrapped.to_string()), &host.invocation()).unwrap();
+    }
+
+    /// Steps until the background has nothing left; returns the requests each step made.
+    fn tick_all(plugin: &mut GitLab, host: &MockHost, view: &str) -> Vec<usize> {
+        let mut per_step = Vec::new();
+        for _ in 0..200 {
+            if !plugin.background.has_work() {
+                return per_step;
+            }
+            let before = host.requests().len();
+            tick(plugin, host, view);
+            per_step.push(host.requests().len() - before);
+        }
+        panic!("the background never finished: {:?}", host.logs().iter().rev().take(5).collect::<Vec<_>>());
+    }
+
+    fn poll_message(data: &str) -> serde_json::Value {
+        let model: serde_json::Value = serde_json::from_str(data).unwrap();
+        model["backgroundPoll"]["message"].clone()
+    }
+
     #[test]
     fn details_show_from_the_cache_at_once_then_refresh() {
         let host = setup();
@@ -5427,13 +5475,14 @@ mod mr_page {
         let model: serde_json::Value = serde_json::from_str(data).unwrap();
         assert_eq!(kind, "gitlab-mr");
         assert_eq!(model["updating"], true);
-        assert!(model["backgroundPoll"]["message"]["gl"] == "refresh", "{model}");
+        assert_eq!(poll_message(data)["gl"], "tick", "{model}");
         let details_reads = |host: &MockHost| host.requests().iter().filter(|r| r.url.contains("/merge_requests/7")).count();
         let before = details_reads(&host);
-        assert!(host.requests()[fetched..].iter().all(|r| !r.url.contains("/merge_requests/7/discussions")), "rendered from the cache");
+        assert_eq!(host.requests().len(), fetched, "rendered from the cache, no request");
 
-        send(&mut again, &host, serde_json::json!({"gl":"refresh","iid":7}));
-        assert!(details_reads(&host) > before);
+        let steps = tick_all(&mut again, &host, DETAILS);
+        assert!(steps.iter().all(|n| *n <= 1), "one request per step: {steps:?}");
+        assert!(details_reads(&host) >= before + 4);
         let model = page(&mut again, &host);
         assert_eq!(model["updating"], false);
     }
@@ -5449,24 +5498,123 @@ mod mr_page {
         let view = again.render(LIST, None, &host.invocation()).unwrap();
         assert_eq!(lists(&host), first, "the cached list is shown without asking GitLab");
         let Body::Other { data, .. } = &view.body else { panic!("{view:?}") };
-        assert!(data.contains("refresh-list"));
+        assert_eq!(poll_message(data)["gl"], "tick");
 
-        let message = serde_json::json!({"channel":"ui-kit","sequence":0,"targetView":LIST,"frameId":FRAME,"project":"/project","op":"opaque-message","message":"{\"gl\":\"refresh-list\"}"});
-        again.handle(LIST, ViewEvent::Message(message.to_string()), &host.invocation()).unwrap();
+        tick(&mut again, &host, LIST);
         let reads: Vec<String> = host.requests().iter().filter(|r| r.url.contains("/merge_requests?")).map(|r| r.url.clone()).collect();
         assert!(reads.last().unwrap().contains("updated_after=") || reads.len() == first + 1, "{reads:?}");
         assert!(host.tasks().iter().any(|t| t.title == "Updating merge requests"));
+        let answer = host.view_messages().iter().rev().find_map(|(_, m)| serde_json::from_str::<serde_json::Value>(m).ok().filter(|m| m["channel"] == "ui-kit-view-message"));
+        assert!(answer.is_some_and(|m| m["message"].as_str().unwrap_or("").contains("p1")), "the poll is answered so the page asks for the next step");
     }
 
     #[test]
     fn a_list_refresh_prepares_details_of_the_first_merge_requests() {
         let host = setup();
+        GitLab::default().render(LIST, None, &host.invocation()).unwrap();
         let mut plugin = GitLab::default();
         plugin.render(LIST, None, &host.invocation()).unwrap();
-        let task = host::begin_task("test", false);
-        assert_eq!(plugin.prefetch("g/p", &task), 1);
+        let steps = tick_all(&mut plugin, &host, LIST);
+        assert!(steps.iter().all(|n| *n <= 3), "{steps:?}");
         assert!(cache::load_details("g/p", 7).is_some());
-        assert_eq!(plugin.prefetch("g/p", &task), 0, "fresh entries are not read again");
+
+        let reads = |host: &MockHost| host.requests().iter().filter(|r| r.url.contains("/merge_requests/7/discussions")).count();
+        let before = reads(&host);
+        let mut again = GitLab::default();
+        again.render(LIST, None, &host.invocation()).unwrap();
+        tick_all(&mut again, &host, LIST);
+        assert_eq!(reads(&host), before, "fresh entries are not read again");
+    }
+
+    #[test]
+    fn background_work_waits_while_the_user_acts() {
+        let host = setup();
+        GitLab::default().render(LIST, None, &host.invocation()).unwrap();
+        let mut plugin = GitLab::default();
+        plugin.render(LIST, None, &host.invocation()).unwrap();
+        assert!(plugin.background.has_work());
+        // A click, then the poll right after it: no request.
+        plugin.handle(LIST, ViewEvent::Select("mr:7".into()), &host.invocation()).unwrap();
+        plugin.background.user_acted();
+        let before = host.requests().len();
+        let wrapped = serde_json::json!({"channel":"ui-kit","sequence":0,"targetView":LIST,"frameId":FRAME,"project":"/project",
+            "op":"opaque-message","message":"{\"gl\":\"tick\",\"_backgroundPoll\":\"p2\"}"});
+        plugin.handle(LIST, ViewEvent::Message(wrapped.to_string()), &host.invocation()).unwrap();
+        assert_eq!(host.requests().len(), before, "the user's requests go first");
+        assert!(plugin.background.has_work(), "the work is still there");
+    }
+
+    #[test]
+    fn opening_a_merge_request_shows_the_list_data_at_once() {
+        let host = setup();
+        let mut plugin = GitLab::default();
+        plugin.render(LIST, None, &host.invocation()).unwrap();
+        let before = host.requests().len();
+        plugin.handle(LIST, ViewEvent::Select("mr:7".into()), &host.invocation()).unwrap();
+        ui_kit::web::reveal_view(DETAILS, include_str!("ui_config.json")).unwrap();
+        let model = page(&mut plugin, &host);
+        assert_eq!(host.requests().len(), before, "no request before the first paint");
+        assert_eq!(model["iid"], 7);
+        assert_eq!(model["loading"], true);
+        assert_eq!(model["approvals"]["canApprove"], false, "nothing to act on before it is read");
+        let steps = tick_all(&mut plugin, &host, DETAILS);
+        assert!(steps.iter().all(|n| *n <= 1), "{steps:?}");
+        let model = page(&mut plugin, &host);
+        assert_eq!(model["loading"], false);
+        assert_eq!(model["unresolved"], 1);
+    }
+
+    #[test]
+    fn expanding_a_merge_request_shows_at_once_and_fills_in_the_background() {
+        let host = setup();
+        let mut plugin = GitLab::default();
+        plugin.render(LIST, None, &host.invocation()).unwrap();
+        let before = host.requests().len();
+        plugin.handle(LIST, ViewEvent::Expand("mr:7".into()), &host.invocation()).unwrap();
+        assert_eq!(host.requests().len(), before, "expanding asks GitLab nothing: {:?}", host.requests()[before..].iter().map(|r| r.url.clone()).collect::<Vec<_>>());
+        let view = plugin.render(LIST, None, &host.invocation()).unwrap();
+        assert!(format!("{view:?}").contains("Loading comments"), "{view:?}");
+        let steps = tick_all(&mut plugin, &host, LIST);
+        assert!(steps.iter().all(|n| *n <= 1), "{steps:?}");
+        let view = plugin.render(LIST, None, &host.invocation()).unwrap();
+        assert!(!format!("{view:?}").contains("Loading"), "{view:?}");
+    }
+
+    #[test]
+    fn the_changed_files_load_in_the_background() {
+        let host = setup();
+        let mut plugin = ready(&host);
+        page(&mut plugin, &host);
+        plugin.handle(DETAILS, ViewEvent::Button("section:changes".into()), &host.invocation()).unwrap();
+        let before = host.requests().len();
+        let view = plugin.render(DETAILS, None, &host.invocation()).unwrap();
+        assert_eq!(host.requests().len(), before, "the section shows without waiting for the files");
+        assert!(format!("{view:?}").contains("Loading the changed files"), "{view:?}");
+        let steps = tick_all(&mut plugin, &host, DETAILS);
+        assert!(steps.iter().all(|n| *n <= 1), "{steps:?}");
+        let view = plugin.render(DETAILS, None, &host.invocation()).unwrap();
+        assert!(format!("{view:?}").contains("file:"), "{view:?}");
+    }
+
+    #[test]
+    fn each_action_logs_its_timing_without_private_data() {
+        let host = setup();
+        crate::timing::reset();
+        let mut plugin = GitLab::default();
+        let sent = crate::timing::epoch_ms().saturating_sub(250);
+        let request = serde_json::json!({"channel":"ui-kit","sequence":3,"targetView":LIST,"frameId":FRAME,"project":"/project","op":"render","sentAt":sent});
+        plugin.handle(LIST, ViewEvent::Message(request.to_string()), &host.invocation()).unwrap();
+        let line = host.logs().into_iter().map(|(_, l)| l).find(|l| l.starts_with("Better GitLab timing merge-requests render")).expect("a timing line");
+        let queue: u64 = line.split("queue=").nth(1).unwrap().split("ms").next().unwrap().parse().unwrap();
+        assert!((250..5000).contains(&queue), "{line}");
+        assert!(line.contains("requests=") && line.contains("net=") && line.contains("bytes=") && line.contains("cache="), "{line}");
+        // The page reports when it painted that answer with its next request.
+        let next = serde_json::json!({"channel":"ui-kit","sequence":4,"targetView":LIST,"frameId":FRAME,"project":"/project","op":"render","sentAt":crate::timing::epoch_ms(),"paint":{"sequence":3,"ms":420}});
+        plugin.handle(LIST, ViewEvent::Message(next.to_string()), &host.invocation()).unwrap();
+        let report = crate::timing::report("1.0.3");
+        assert!(report.contains("paint=420ms"), "{report}");
+        assert!(!report.contains("http") && !report.contains("g/p") && !report.contains("gitlab.com"), "{report}");
+        plugin.run_command("copy-timing-report", &host.invocation(), None).unwrap();
     }
 
     #[test]
@@ -5547,6 +5695,8 @@ mod review_diffs {
         let mut plugin = selected_with_head(&host);
         storage::set(sections::SECTION_KEY, "changes").unwrap();
 
+        plugin.render(DETAILS, None, &host.invocation()).unwrap();
+        settle(&mut plugin, &host);
         let view = plugin.render(DETAILS, None, &host.invocation()).unwrap();
         let Body::Tree(items) = &view.body else { panic!("{view:?}") };
         let file = items.iter().find(|i| i.key == "file:src/a.rs").expect("the file");
@@ -5747,4 +5897,17 @@ fn threads_of_an_older_diff_version_stay_off_the_diff_and_the_editor() {
     assert!(crate::review_diff::diff_review(&mr, &old, &[], &file).threads.is_empty());
     let current: Vec<api::Discussion> = serde_json::from_str(&DISCUSSIONS.replace("\"new_line\": 4", "\"new_line\": 4, \"head_sha\": \"abcdef1\"")).unwrap();
     assert_eq!(crate::review_diff::diff_review(&mr, &current, &[], &file).threads.len(), 1);
+}
+
+/// A long list whose merge requests have long descriptions still fits the cache.
+#[test]
+fn a_list_with_long_descriptions_is_cached() {
+    let _host = setup();
+    let mrs: Vec<api::MergeRequest> = (1..=80)
+        .map(|iid| api::MergeRequest { iid, description: Some("A long description paragraph. ".repeat(400)), ..Default::default() })
+        .collect();
+    cache::save_list("g/p", "filter", &cache::ListSnapshot { at: 1, newest: String::new(), more: false, mrs });
+    let cached = cache::load_list("g/p", "filter").expect("cached");
+    assert_eq!(cached.mrs.len(), 80);
+    assert!(cached.mrs[0].description.as_ref().unwrap().len() < 2100);
 }

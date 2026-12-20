@@ -34,7 +34,10 @@
     // Keep navigation clickable for field syncs; the following action owns busy state.
     if(!(op.op === "event" && op.event?.kind === "field")) {document.querySelectorAll("#toolbar button, #view-tabs button, #sections button, .field-controls>[data-inline-action]").forEach(b => b.disabled = true);$("view-sections").disabled = true;}
     state.requestOp = op.op;
-    openidea.postMessage(JSON.stringify({ targetView: state.activeView || undefined, ...op, channel: "ui-kit", frameId, clientLocale:window.uiKitI18n?.locale, sequence: ++state.sequence, project: state.project }));
+    // sentAt: the plugin logs how long the request waited before it started. paint: how long the
+    // previous one took from the click to the screen, measured here.
+    const paint=state.paint;state.paint=null;state.sentAt=Date.now();
+    openidea.postMessage(JSON.stringify({ targetView: state.activeView || undefined, ...op, channel: "ui-kit", frameId, clientLocale:window.uiKitI18n?.locale, sequence: ++state.sequence, project: state.project, sentAt: state.sentAt, ...(paint ? {paint} : {}) }));
     // The host drops a request whose plugin call fails (a time limit, a crash): no answer comes. The
     // controls must not stay disabled for good; a late answer is still shown.
     const sequence=state.sequence;clearTimeout(state.busyTimer);
@@ -52,7 +55,9 @@
   }
   // Optional producer-owned background work. One request may be outstanding;
   // polls stop on navigation, hidden documents and page teardown.
-  let backgroundPoll=null,backgroundSequence=0;
+  let backgroundPoll=null,backgroundSequence=0,lastInput=-Infinity;
+  const INPUT_QUIET_MS=1000;
+  for(const type of ["pointerdown","keydown","wheel"]) document.addEventListener(type,()=>{lastInput=performance.now();},{capture:true,passive:true});
   function stopBackgroundPoll(){if(backgroundPoll)clearTimeout(backgroundPoll.timer);backgroundPoll=null;}
   function configureBackgroundPoll(){
     const spec=state.model?.body?.backgroundPoll;
@@ -63,9 +68,10 @@
     const schedule=()=>{poll.timer=setTimeout(()=>{
       if(backgroundPoll!==poll)return;
       if(poll.pending && performance.now()-poll.pendingSince>=30000)poll.pending=null;
-      if(!document.hidden && !poll.pending && !state.busy && window.openidea){
+      // Background work waits while the user clicks, types or scrolls: their requests go first.
+      if(!document.hidden && !poll.pending && !state.busy && performance.now()-lastInput>=(Number.isSafeInteger(spec.quietMs) && spec.quietMs>=0 && spec.quietMs<=60000 ? spec.quietMs : INPUT_QUIET_MS) && window.openidea){
         poll.pending=`${frameId}:${++backgroundSequence}`;poll.pendingSince=performance.now();
-        openidea.postMessage(JSON.stringify({op:"opaque-message",message:JSON.stringify({...spec.message,_backgroundPoll:poll.pending}),channel:"ui-kit",frameId,clientLocale:window.uiKitI18n?.locale,sequence:0,targetView:poll.view,project:poll.project}));
+        openidea.postMessage(JSON.stringify({op:"opaque-message",message:JSON.stringify({...spec.message,_backgroundPoll:poll.pending}),channel:"ui-kit",frameId,clientLocale:window.uiKitI18n?.locale,sequence:0,targetView:poll.view,project:poll.project,sentAt:Date.now()}));
       }
       schedule();
     },spec.intervalMs);};schedule();
@@ -675,7 +681,7 @@
     $("content").replaceChildren(container);$("details").close();$("filters").hidden=true;setStatus(state.model.status || "");
     const targetView=state.activeView,generation=state.generation;
     const bridge={project:state.project,
-      send:value=>{if(state.generation !== generation || !window.openidea)return;openidea.postMessage(JSON.stringify({op:"opaque-message",message:JSON.stringify(value),channel:"ui-kit",frameId,clientLocale:window.uiKitI18n?.locale,sequence:0,targetView,project:state.project}));},
+      send:value=>{if(state.generation !== generation || !window.openidea)return;openidea.postMessage(JSON.stringify({op:"opaque-message",message:JSON.stringify(value),channel:"ui-kit",frameId,clientLocale:window.uiKitI18n?.locale,sequence:0,targetView,project:state.project,sentAt:Date.now()}));},
       onMessage:callback=>state.listeners.push(message=>{if(state.generation === generation) callback(message);}),
       icon:name=>viewIcon(name)};
     try{state.cleanup=renderer.mount(container,body,bridge) || null;}
@@ -802,6 +808,7 @@
     else {if(state.model.status)setStatus(state.model.status);if(state.selected) select(state.selected,state.model.body);}
     if(viewChanged) {const current=queryState();$("content").scrollTop=current.scrollTop || 0;$("content").scrollLeft=current.scrollLeft || 0;}
     restoreInlineActions();
+    if(state.sentAt){const sequence=message.sequence,sentAt=state.sentAt;requestAnimationFrame(()=>{if(state.sequence === sequence)state.paint={sequence,ms:Date.now()-sentAt};});}
     if(context && context.project === state.project) {
       const row=[...document.querySelectorAll('tbody tr')].find(node=>node.dataset.resourceKey === context.key);
       if(row) {

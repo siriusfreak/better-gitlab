@@ -55,20 +55,30 @@ fn changes_key(project: &str, iid: u64) -> String {
 
 /// The merge request's changed files at `head` (memory, storage, then GitLab).
 pub(crate) fn changes(project: &str, mr: &MergeRequest) -> Result<Vec<FileDiff>, Error> {
-    let head = head_sha(mr);
-    if let Some(files) = CHANGES.with(|c| c.borrow().as_ref().filter(|(p, i, h, _)| p == project && *i == mr.iid && *h == head).map(|(_, _, _, f)| f.clone())) {
+    if let Some(files) = cached_changes(project, mr) {
         return Ok(files);
     }
-    let files = match cache::load_raw::<ChangesSnapshot>(&changes_key(project, mr.iid)).filter(|s| s.head == head) {
-        Some(snapshot) => snapshot.files,
-        None => {
-            let files = api::Project(project).diffs(mr.iid)?;
-            cache::save_raw(&changes_key(project, mr.iid), &ChangesSnapshot { head: head.clone(), files: files.clone() });
-            files
-        }
-    };
-    CHANGES.with(|c| *c.borrow_mut() = Some((project.to_owned(), mr.iid, head, files.clone())));
+    let files = api::Project(project).diffs(mr.iid)?;
+    store_changes(project, mr, files.clone());
     Ok(files)
+}
+
+/// The changed files of `mr` at its head when memory or the cache has them: no request.
+pub(crate) fn cached_changes(project: &str, mr: &MergeRequest) -> Option<Vec<FileDiff>> {
+    let head = head_sha(mr);
+    if let Some(files) = CHANGES.with(|c| c.borrow().as_ref().filter(|(p, i, h, _)| p == project && *i == mr.iid && *h == head).map(|(_, _, _, f)| f.clone())) {
+        return Some(files);
+    }
+    let files = cache::load_raw::<ChangesSnapshot>(&changes_key(project, mr.iid)).filter(|s| s.head == head)?.files;
+    CHANGES.with(|c| *c.borrow_mut() = Some((project.to_owned(), mr.iid, head, files.clone())));
+    Some(files)
+}
+
+/// Keeps the changed files of `mr` in memory, and in the cache when they fit there.
+pub(crate) fn store_changes(project: &str, mr: &MergeRequest, files: Vec<FileDiff>) {
+    let head = head_sha(mr);
+    cache::save_raw(&changes_key(project, mr.iid), &ChangesSnapshot { head: head.clone(), files: files.clone() });
+    CHANGES.with(|c| *c.borrow_mut() = Some((project.to_owned(), mr.iid, head, files)));
 }
 
 pub(crate) fn head_sha(mr: &MergeRequest) -> String {

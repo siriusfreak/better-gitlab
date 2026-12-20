@@ -5,6 +5,7 @@
 //! Create Snippet.
 
 mod api;
+mod background;
 mod markdown;
 mod attributes;
 mod branch;
@@ -24,6 +25,7 @@ mod repo;
 mod review;
 mod safe;
 mod sections;
+mod timing;
 mod timeline;
 mod local_drafts;
 mod workspace;
@@ -473,6 +475,10 @@ struct Details {
 
 #[derive(Default)]
 pub struct GitLab {
+    /// GitLab reads that run between the user's actions, one request at a time.
+    background: background::Background,
+    /// The merge request whose Details show only what the list knew, until the rest is read.
+    details_partial: Option<u64>,
     /// Files showing review thread decorations.
     decorated: BTreeSet<String>,
     /// Folders collapsed in the Changes section's tree.
@@ -574,6 +580,7 @@ impl GitLab {
     }
 
     fn reset(&mut self) {
+        self.background.clear();
         self.loaded = None;
         self.timeline = timeline::State::default();
         self.draft_selected = None;
@@ -808,7 +815,7 @@ impl GitLab {
                 false => "",
             };
             let detail = format!("{here}{draft}{} · {} → {}", mr.author.username, mr.source_branch, mr.target_branch);
-            let expanded = self.expanded.contains(&mr.iid) && self.threads.contains_key(&mr.iid);
+            let expanded = self.expanded.contains(&mr.iid);
             let item = TreeItem::new(&key, &format!("!{} {}", mr.iid, mr.title)).icon(merge_request_icon(mr)).detail(&detail);
             items.push(item.expandable(expanded));
 
@@ -817,8 +824,13 @@ impl GitLab {
             }
 
             let timeline = self.timeline_items(mr, &key);
+            let loading = self.background.timeline_pending(mr.iid);
+            if loading {
+                let text = if self.threads.contains_key(&mr.iid) { "Loading events…" } else { "Loading comments…" };
+                items.push(TreeItem::new(&format!("{key}:loading"), text).parent(&key).icon("ci-pending"));
+            }
             // An expanded item without children shows as loading forever.
-            if timeline.is_empty() {
+            if timeline.is_empty() && !loading {
                 let text = if preference(EVENTS_KEY, true) { "No comments or events." } else { "No comments. Events are hidden." };
                 items.push(TreeItem::new(&format!("{key}:none"), text).parent(&key).icon("info"));
             }
@@ -829,10 +841,9 @@ impl GitLab {
             true => Body::Message(format!("No merge requests match the filter \"{}\".", filter_button_label(filter, &extra))),
             false => Body::Tree(items),
         };
-        let body = match stale {
-            true => ui_kit::web::with_background_poll(body, 150, serde_json::json!({"gl": "refresh-list"})),
-            false => body,
-        };
+        if stale {
+            self.background.want_list();
+        }
         let events = if preference(EVENTS_KEY, true) { "Hide Events" } else { "Show Events" };
 
         Ok(View::new(body)
@@ -858,12 +869,6 @@ impl GitLab {
     }
 
     fn handle_list(&mut self, event: ViewEvent, ctx: &Invocation) -> Result<(), Error> {
-        if let ViewEvent::Message(raw) = &event
-            && raw.len() < 4096
-            && serde_json::from_str::<serde_json::Value>(raw).is_ok_and(|m| m["gl"] == "refresh-list")
-        {
-            return self.refresh_list_in_background(ctx);
-        }
         match event {
             ViewEvent::Button(id) if id == "refresh" => {
                 self.reset();
@@ -950,9 +955,16 @@ impl GitLab {
                     return Ok(());
                 };
 
+                // Shown at once; what is not known yet is read in the background.
                 let repo = gitlab_project(ctx)?;
-                let _task = host::begin_task("Loading timeline", false);
-                self.load_timeline(&repo.path, iid)?;
+                if !self.threads.contains_key(&iid)
+                    && let Some(snapshot) = cache::load_details(&repo.path, iid)
+                {
+                    self.threads.insert(iid, snapshot.discussions);
+                }
+                if !self.threads.contains_key(&iid) || (preference(EVENTS_KEY, true) && !self.events.contains_key(&iid)) {
+                    self.background.want_timeline(iid);
+                }
                 self.expanded.insert(iid);
             }
             ViewEvent::Collapse(key) => {
@@ -1569,6 +1581,7 @@ impl Plugin for GitLab {
     }
 
     fn run_command(&mut self, id: &str, ctx: &Invocation, arg: Option<&str>) -> Result<Option<String>, Error> {
+        let _timing = timing::begin(&format!("command {id}"));
         let _interactive = api::Interactive::start();
         // Commands may read GitLab or run git: the task gives them the host's longer budget.
         let _task = host::begin_task("Better GitLab", false);
@@ -1590,6 +1603,21 @@ impl Plugin for GitLab {
                 }
 
                 return repo::share(ctx);
+            }
+            "copy-timing-report" => {
+                let report = timing::report(plugin_version());
+                return match host::copy_to_clipboard(&report) {
+                    Ok(()) => {
+                        host::notify(NotificationLevel::Info, "Better GitLab", "Timing report copied. It holds only times, counts and sizes: no names, paths or links.");
+                        Ok(None)
+                    }
+                    Err(Error::Denied(_)) => {
+                        // Without the clipboard grant the report still reaches the user.
+                        host::log(LogLevel::Info, &report);
+                        Err(format!("{} The report is in the IDE log instead.", ui_kit::denied::message("Copying the timing report", "clipboard", "Better GitLab")).into())
+                    }
+                    Err(e) => Err(e),
+                };
             }
             "edit-merge-request" => return self.edit_merge_request(ctx),
             "checkout-source-cli" => return self.checkout_source_cli(ctx),
@@ -1644,6 +1672,7 @@ impl Plugin for GitLab {
     }
 
     fn handle_events(&mut self, events: &[Event], ctx: &Invocation) {
+        let _timing = timing::begin(&format!("events {}", event_kinds(events)));
         // Comments, replies and resolutions from a review diff this plugin opened.
         for event in events {
             if let Some(action) = event.diff_review_action() {
@@ -2619,8 +2648,116 @@ impl Providers for GitLab {
     }
 }
 
+/// The version in plugin.toml.
+fn plugin_version() -> &'static str {
+    include_str!("../plugin.toml").lines().find_map(|line| line.strip_prefix("version = \"")?.strip_suffix('"')).unwrap_or("?")
+}
+
+/// The kinds of a batch of events, for the timing log ("file-opened×3 vcs-changed").
+fn event_kinds(events: &[Event]) -> String {
+    let mut kinds: Vec<(String, usize)> = Vec::new();
+    for event in events {
+        let kind = match event {
+            Event::FileOpened(_) => "file-opened".to_owned(),
+            Event::FileSaved(_) => "file-saved".to_owned(),
+            Event::VcsChanged(_) => "vcs-changed".to_owned(),
+            _ if event.diff_review_action().is_some() => "diff-review-action".to_owned(),
+            _ => "other".to_owned(),
+        };
+        match kinds.iter_mut().find(|(k, _)| *k == kind) {
+            Some((_, n)) => *n += 1,
+            None => kinds.push((kind, 1)),
+        }
+    }
+    kinds.iter().map(|(k, n)| if *n > 1 { format!("{k}×{n}") } else { k.clone() }).collect::<Vec<_>>().join(" ")
+}
+
+/// The page's background poll (`tick`, or the older `refresh-list` and `refresh`), with its token.
+fn background_poll(event: &ViewEvent) -> Option<Option<String>> {
+    let ViewEvent::Message(raw) = event else { return None };
+    if raw.len() > 4096 {
+        return None;
+    }
+    let message = serde_json::from_str::<serde_json::Value>(raw).ok()?;
+    let poll = message.get("_backgroundPoll").and_then(|t| t.as_str()).map(str::to_owned);
+    match message["gl"].as_str()? {
+        background::TICK | "refresh-list" => Some(poll),
+        "refresh" if poll.is_some() => Some(poll),
+        _ => None,
+    }
+}
+
+/// A request of the page that the user made (not a render or a background poll).
+fn is_user_request(event: &ViewEvent) -> bool {
+    let ViewEvent::Message(raw) = event else { return true };
+    let Ok(message) = serde_json::from_str::<serde_json::Value>(raw) else { return false };
+    if message["channel"] != "ui-kit" {
+        return false;
+    }
+    match message["op"].as_str().unwrap_or("") {
+        "event" | "command" | "select-view" | "item-button" => true,
+        "opaque-message" => message["message"].as_str().is_some_and(|m| !m.contains("\"_backgroundPoll\"")),
+        _ => false,
+    }
+}
+
+/// A short, private name: only letters, digits and `-:_`, as the page and plugin keys use them.
+fn plain(text: &str) -> String {
+    text.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | ':' | '_')).take(40).collect()
+}
+
+/// Starts timing a view event: what the page asked for, and when it sent it.
+fn timed_event(view: &str, event: &ViewEvent) -> timing::Action {
+    let ViewEvent::Message(text) = event else {
+        let kind = match event {
+            ViewEvent::Button(id) => format!("button {}", plain(id)),
+            ViewEvent::Select(_) => "select".into(),
+            ViewEvent::Activate(_) => "activate".into(),
+            ViewEvent::Expand(_) => "expand".into(),
+            ViewEvent::Collapse(_) => "collapse".into(),
+            _ => "event".into(),
+        };
+        return timing::begin(&format!("{view} {kind}"));
+    };
+    let Ok(message) = serde_json::from_str::<serde_json::Value>(text) else {
+        return timing::begin(&format!("{view} message"));
+    };
+    if message["channel"] != "ui-kit" {
+        let gl = message["gl"].as_str().map(plain).unwrap_or_else(|| "message".into());
+        return timing::begin(&format!("{view} {gl}"));
+    }
+    let frame = message["frameId"].as_str();
+    if let (Some(frame), Some(sequence), Some(ms)) = (frame, message["paint"]["sequence"].as_u64(), message["paint"]["ms"].as_u64()) {
+        timing::painted(frame, sequence, ms);
+    }
+    let target = message["targetView"].as_str().map(plain).unwrap_or_else(|| plain(view));
+    let kind = match message["op"].as_str().unwrap_or("") {
+        "render" => format!("{target} render"),
+        "select-view" => format!("tab {}", plain(message["target"].as_str().unwrap_or(""))),
+        "command" => format!("{target} command {}", plain(message["id"].as_str().unwrap_or(""))),
+        "event" => {
+            let event = &message["event"];
+            match (event["kind"].as_str().unwrap_or(""), event["key"].as_str()) {
+                ("button", Some(key)) => format!("{target} button {}", plain(key)),
+                ("message", _) => format!("{target} message"),
+                (kind, _) => format!("{target} {}", plain(kind)),
+            }
+        }
+        "opaque-message" => {
+            let inner = message["message"].as_str().and_then(|m| serde_json::from_str::<serde_json::Value>(m).ok());
+            let gl = inner.as_ref().and_then(|m| m["gl"].as_str()).map(plain).unwrap_or_else(|| "message".into());
+            format!("{target} {gl}")
+        }
+        "notify" | "client-error" => return timing::none(),
+        other => format!("{target} {}", plain(other)),
+    };
+    let sequence = message["sequence"].as_u64().filter(|s| *s > 0);
+    timing::begin_queued(&kind, message["sentAt"].as_u64(), frame, sequence)
+}
+
 impl Views for GitLab {
     fn render(&mut self, view: &str, _viewport: Option<Viewport>, ctx: &Invocation) -> Result<View, Error> {
+        let _timing = timing::begin(&format!("{view} render"));
         self.ensure_account()?;
         (|| -> Result<View, Error> {
             api::begin_budget();
@@ -2639,14 +2776,24 @@ impl Views for GitLab {
                 _ => return Err(Error::NotFound(format!("view {view}"))),
             };
 
-            Ok(rendered.unwrap_or_else(|e| {
+            let mut rendered = rendered.unwrap_or_else(|e| {
                 let message = e.to_string();
                 with_share_offer(View::message(&message).button(Button::new("refresh", "Refresh").icon("refresh")), &message)
-            }))
+            });
+            // While background reading has work, the page asks for it one step at a time.
+            if matches!(view, LIST | DETAILS) && self.background.has_work() {
+                let body = std::mem::replace(&mut rendered.body, Body::Message(String::new()));
+                rendered.body = ui_kit::web::with_quiet_background_poll(body, background::TICK_MS, self.background.quiet_ms(), serde_json::json!({"gl": background::TICK}));
+            }
+            Ok(rendered)
         })().map(ui_kit::actions::available)
     }
 
     fn handle(&mut self, view: &str, event: ViewEvent, ctx: &Invocation) -> Result<(), Error> {
+        let _timing = timed_event(view, &event);
+        if is_user_request(&event) {
+            self.background.user_acted();
+        }
         let _interactive = api::Interactive::start();
         self.ensure_account()?;
         if self.handle_content_action(view, &event, ctx)? {
@@ -2673,6 +2820,15 @@ impl Views for GitLab {
                 ViewEvent::Button(id) if (id == "refresh" || id == "repo") && ctx.project().is_some() => self.handle_list(event, ctx),
                 _ => Err(error),
             };
+        }
+
+        if let Some(token) = background_poll(&event) {
+            self.background_step(ctx);
+            // Answered, so the page sends the next step when the user is idle again.
+            if let Some(token) = token {
+                ui_kit::web::post_view_message(view, &serde_json::json!({"_backgroundPoll": token}).to_string(), include_str!("ui_config.json"))?;
+            }
+            return Ok(());
         }
 
         api::begin_budget();

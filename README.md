@@ -28,4 +28,6 @@ openidea-plugin check
 
 `scripts/sync-plugin-ui.py` regenerates `web/resources` and `src/ui_config.json` from `crates/ui-kit` and the plugin's `src/ui_*.json`.
 
+If the GitLab window feels slow, run **GitLab: Copy Timing Report** and paste the report into an issue. It lists, for the last actions, how long each waited for the plugin, how long the plugin and GitLab took, and how long until the page showed the result. It contains no names, paths or links.
+
 Checks of the web page: `python3 scripts/check-web-compat.py` (no browser APIs that WebKit lacks; the IDE uses WebKit on macOS and Linux) and `PLAYWRIGHT=<path to node_modules/playwright> node scripts/webkit-check.mjs` (the page in WebKit, set up the way OpenIDEA shows it).

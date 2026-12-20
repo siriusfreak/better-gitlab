@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.3 (2026-12-20)
+
+- **Navigation no longer waits for background work.** The plugin runs on one thread, so while it waited for GitLab in the background (the list's update, preparing other merge requests), every click waited too. Background reading now runs one GitLab request at a time and only while you are not clicking, typing or scrolling. A click waits for at most the one request already under way.
+- **Opening a merge request** shows its title, author, branches and description at once from the list. The threads arrive first, then approvals and merge state.
+- **Details › Changes** shows at once and lists the changed files page by page as they arrive. A review diff opens from the files already read, without downloading all of them a second time.
+- **Expanding a merge request in the list** shows at once; its comments, then its events, fill in.
+- A long list whose merge requests have long descriptions is cached again (before, it could exceed the cache entry limit and was read from GitLab on every start).
+- **Timing:** every action writes one line to the IDE log (`Better GitLab timing …`): the time it waited before the plugin started it, the plugin's own time, the GitLab requests (count, time, bytes), cache hits and the time until the page showed the answer. **GitLab: Copy Timing Report** copies the last 60 actions. The report holds only kinds of actions, times, counts and sizes: no names, paths or links.
+
 ## 1.0.2 (2026-12-20)
 
 - The Merge Requests window no longer hangs on macOS. While a request is out the page disables its toolbar and tabs (the tab strip turns into a grey block); when the plugin's call failed and no answer came, they stayed disabled for good. Now they work again after 10 s, and a late answer is still shown. A background update also spends at most 4 s preparing other merge requests, so a click waits less behind it.

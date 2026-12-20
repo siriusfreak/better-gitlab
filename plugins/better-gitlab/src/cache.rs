@@ -105,9 +105,12 @@ fn save<T: Serialize>(key: &str, value: &T) {
 
 fn load<T: for<'de> Deserialize<'de>>(key: &str) -> Option<T> {
     check_account();
-    let value = serde_json::from_str(&storage::get(key).ok()??).ok()?;
-    touch(key);
-    Some(value)
+    let value: Option<T> = storage::get(key).ok().flatten().and_then(|text| serde_json::from_str(&text).ok());
+    crate::timing::cache(value.is_some());
+    if value.is_some() {
+        touch(key);
+    }
+    value
 }
 
 fn details_key(project: &str, iid: u64) -> String {
@@ -133,8 +136,26 @@ pub(crate) fn load_list(project: &str, filter: &str) -> Option<ListSnapshot> {
 
 pub(crate) fn save_list(project: &str, filter: &str, snapshot: &ListSnapshot) {
     check_account();
-    save(&list_key(project, filter), snapshot);
+    // Long descriptions would push a long list over the entry limit; the list shows none of them,
+    // and Details reads the merge request itself.
+    let mut snapshot = snapshot.clone();
+    for mr in &mut snapshot.mrs {
+        if let Some(description) = mr.description.as_mut()
+            && description.len() > LIST_DESCRIPTION
+        {
+            let mut end = LIST_DESCRIPTION;
+            while !description.is_char_boundary(end) {
+                end -= 1;
+            }
+            description.truncate(end);
+            description.push('…');
+        }
+    }
+    save(&list_key(project, filter), &snapshot);
 }
+
+/// The part of each description a cached list keeps.
+const LIST_DESCRIPTION: usize = 2000;
 
 /// Reads Details of `iid` from GitLab: the merge request, approvals, your pending review and the threads.
 pub(crate) fn fetch_details(project: &str, iid: u64) -> Result<DetailsSnapshot, openidea_plugin::Error> {

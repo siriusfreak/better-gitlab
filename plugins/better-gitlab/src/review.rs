@@ -477,10 +477,22 @@ fn file_items(files: &[FileDiff], is_viewed: impl Fn(&str) -> bool, as_list: boo
 }
 
 impl GitLab {
+    /// The changed files of `iid` for the pages that need them now; read once and shared with the
+    /// changes tree and the review diffs.
     pub(crate) fn ensure_diffs(&mut self, project: &str, iid: u64) -> Result<(), Error> {
         if self.diffs.as_ref().map(|(i, _)| *i) != Some(iid) {
-            let _task = host::begin_task("Loading changes", false);
-            self.diffs = Some((iid, api::Project(project).diffs(iid)?));
+            let mr = self.details.as_ref().filter(|d| d.mr.iid == iid).map(|d| d.mr.clone());
+            let files = match mr {
+                Some(mr) => {
+                    let _task = host::begin_task("Loading changes", false);
+                    crate::review_diff::changes(project, &mr)?
+                }
+                None => {
+                    let _task = host::begin_task("Loading changes", false);
+                    api::Project(project).diffs(iid)?
+                }
+            };
+            self.diffs = Some((iid, files));
         }
 
         Ok(())
@@ -596,8 +608,22 @@ impl GitLab {
     /// The changed files as a tree with their unresolved thread counts. Double-click (or Enter) opens a
     /// file in the IDE's diff viewer with its threads, where you comment, reply and resolve.
     fn render_changes_tree(&mut self, project: &str, iid: u64) -> Result<View, Error> {
+        let mr = self.details.as_ref().ok_or("The merge request is not loaded; refresh it.")?.mr.clone();
+        // Hundreds of changed files take seconds to read: read in the background, page by page.
+        let (files, complete) = match crate::review_diff::cached_changes(project, &mr) {
+            Some(files) => {
+                self.diffs = Some((iid, files.clone()));
+                (files, true)
+            }
+            None => {
+                self.background.want_changes(project, &mr);
+                match self.background.changes_so_far(iid) {
+                    Some(files) => (files.to_vec(), false),
+                    None => return Ok(View::message("Loading the changed files…").button(Button::new("refresh", "Refresh").icon("refresh"))),
+                }
+            }
+        };
         let details = self.details.as_ref().ok_or("The merge request is not loaded; refresh it.")?;
-        let files = crate::review_diff::changes(project, &details.mr)?;
         let threads: Vec<Discussion> = self.threads.get(&iid).cloned().unwrap_or_default();
         let unresolved = crate::review_diff::unresolved_by_path(&threads);
         let rows = crate::review_diff::change_rows(&files, &unresolved, false);
@@ -617,6 +643,10 @@ impl GitLab {
                 }
             })
             .collect();
+        let mut items = items;
+        if !complete {
+            items.push(TreeItem::new("changes:loading", &format!("Loading more changed files… ({} so far)", files.len())).icon("ci-pending"));
+        }
         let total: usize = unresolved.values().sum();
         let mut view = match items.is_empty() {
             true => View::message("This merge request changes no files."),
@@ -640,15 +670,29 @@ impl GitLab {
         let iid = self.checked_selection(&repo, ctx)?;
         let _task = host::begin_task(&format!("Opening {path}"), false);
         self.ensure_details(&repo.path, iid)?;
-        // A diff opened at an old head refuses new comments: an old snapshot is read again first.
+        // Opened from what is known; the background reads Details again when they are old. A
+        // comment on a head that has moved on is refused when it is saved, not lost.
         if self.details_stale(iid) {
-            self.refresh_details(&repo.path, iid)?;
+            self.background.want_details(iid);
+        }
+        // Shown only from the list so far: the commits to compare need the merge request itself.
+        if self.details.as_ref().is_some_and(|d| d.mr.diff_refs.is_none()) {
+            let mr = api::Project(&repo.path).merge_request(iid)?;
+            if let Some(details) = self.details.as_mut() {
+                details.mr = mr;
+            }
         }
         let details = self.details.as_ref().ok_or(Error::Stale)?;
-        let files = crate::review_diff::changes(&repo.path, &details.mr)?;
-        let file = files.iter().find(|f| f.new_path == path || f.old_path == path).ok_or("This file is not part of the merge request.")?;
+        let so_far = self.background.changes_so_far(iid).and_then(|files| files.iter().find(|f| f.new_path == path || f.old_path == path).cloned());
+        let file = match so_far {
+            Some(file) => file,
+            None => crate::review_diff::changes(&repo.path, &details.mr)?
+                .into_iter()
+                .find(|f| f.new_path == path || f.old_path == path)
+                .ok_or("This file is not part of the merge request.")?,
+        };
         let threads = self.threads.get(&iid).cloned().unwrap_or_default();
-        crate::review_diff::open(&repo.path, &details.mr, file, &threads, &details.drafts)
+        crate::review_diff::open(&repo.path, &details.mr, &file, &threads, &details.drafts)
     }
 
     pub(crate) fn render_changes(&mut self, ctx: &openidea_plugin::Invocation) -> Result<View, Error> {
@@ -658,13 +702,14 @@ impl GitLab {
 
         let project = gitlab_project(ctx)?.path;
         self.ensure_details(&project, iid)?;
+        // The changes tree reads the files in the background; the other pages need them now.
+        if self.active_commit().is_none() && !crate::preference(CLASSIC_CHANGES_KEY, false) {
+            return self.render_changes_tree(&project, iid);
+        }
         self.ensure_diffs(&project, iid)?;
 
         if let Some(commit) = self.active_commit().cloned() {
             return self.render_commit_changes(&project, iid, &commit, ctx);
-        }
-        if !crate::preference(CLASSIC_CHANGES_KEY, false) {
-            return self.render_changes_tree(&project, iid);
         }
 
         let context = self.review_context(ctx)?;
