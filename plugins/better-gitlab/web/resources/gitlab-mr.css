@@ -102,3 +102,59 @@ button.gl-chip:hover{background:var(--ui-hover)}
   .gl-main{padding:10px 12px}
   .gl-nav{margin-left:0}
 }
+
+/* Changes: the IDE's changes tree. Status colours come from the IDE's change tokens. */
+.gl-changes{display:flex;flex-direction:column;min-height:100%;color:var(--ui-fg);font:var(--ui-text,13px/1.45 var(--ui-font));
+  --gl-added:var(--openidea-change-added,var(--ui-success));--gl-modified:var(--openidea-change-modified,var(--ui-accent));--gl-deleted:var(--openidea-change-deleted,var(--ui-muted))}
+.gl-changes-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px 6px 12px;border-bottom:1px solid var(--ui-separator,var(--ui-border));min-height:32px}
+.gl-changes-summary{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gl-plus{color:var(--gl-added,var(--ui-success));font-variant-numeric:tabular-nums}
+.gl-minus{color:var(--ui-danger);font-variant-numeric:tabular-nums}
+.gl-small{font-size:11px}
+.gl-segmented{display:inline-flex;border:1px solid var(--ui-border);border-radius:var(--ui-radius,4px);overflow:hidden;flex:none}
+.gl-seg{display:inline-flex;align-items:center;justify-content:center;width:26px;height:22px;padding:0;border:0;background:transparent;color:var(--ui-muted)}
+.gl-seg[aria-pressed=true]{background:var(--ui-selected);color:var(--ui-fg)}
+.gl-seg:hover{background:var(--ui-hover)}
+.gl-seg .view-icon{width:14px;height:14px}
+.gl-ftree{padding:2px 0 8px;outline:none}
+.gl-frow{display:flex;align-items:center;gap:4px;height:var(--openidea-list-row-height,24px);padding:0 8px 0 calc(6px + var(--depth,0) * 16px);white-space:nowrap;cursor:default;user-select:none}
+.gl-frow:hover{background:var(--ui-hover)}
+.gl-frow[aria-selected=true]{background:var(--ui-selected)}
+.gl-frow:focus-visible{outline:1px solid var(--ui-focus);outline-offset:-1px}
+.gl-twisty{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;flex:none;color:var(--ui-muted)}
+.gl-twisty .view-icon{width:12px;height:12px}
+.gl-frow>.view-icon{width:16px;height:16px;flex:none}
+.gl-fname{display:flex;align-items:baseline;gap:6px;min-width:0;flex:1;overflow:hidden}
+.gl-fname-text,.gl-dirname{overflow:hidden;text-overflow:ellipsis}
+.gl-status-added .gl-fname-text{color:var(--gl-added)}
+.gl-status-modified .gl-fname-text{color:var(--gl-modified)}
+.gl-status-renamed .gl-fname-text{color:var(--gl-modified)}
+.gl-status-deleted .gl-fname-text{color:var(--gl-deleted);text-decoration:line-through}
+.gl-from,.gl-fdir{color:var(--ui-muted);font-size:12px;overflow:hidden;text-overflow:ellipsis}
+.gl-viewed .gl-fname-text{opacity:.6}
+.gl-ftail{display:inline-flex;align-items:center;gap:6px;flex:none;margin-left:auto;padding-left:8px}
+.gl-badge{display:inline-flex;align-items:center;gap:2px;height:16px;padding:0 5px;border-radius:8px;font-size:11px;color:var(--ui-warning);background:color-mix(in srgb,var(--ui-warning) 14%,transparent)}
+.gl-badge .view-icon{width:12px;height:12px}
+.gl-viewed-check{margin:0;width:14px;height:14px;accent-color:var(--ui-accent);cursor:pointer}
+.gl-loading{color:var(--ui-muted);gap:8px;padding-left:12px}
+.gl-loading::before{content:"";display:inline-block;width:8px;height:8px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:ui-spin .8s linear infinite}
+@media(prefers-reduced-motion:reduce){.gl-loading::before{animation:none}}
+
+/* More colour on the merge request page, from the same tokens. */
+.gl-chip--success{background:color-mix(in srgb,var(--ui-success) 12%,transparent)}
+.gl-chip--danger{background:color-mix(in srgb,var(--ui-danger) 12%,transparent)}
+.gl-chip--warning{background:color-mix(in srgb,var(--ui-warning) 12%,transparent)}
+.gl-chip--info{background:color-mix(in srgb,var(--ui-accent) 12%,transparent)}
+.gl-avatar[data-hue]{background:color-mix(in srgb,var(--gl-hue) 26%,var(--ui-bg));color:var(--ui-fg)}
+.gl-avatar[data-hue="0"]{--gl-hue:var(--ui-accent)}
+.gl-avatar[data-hue="1"]{--gl-hue:var(--ui-success)}
+.gl-avatar[data-hue="2"]{--gl-hue:var(--ui-warning)}
+.gl-avatar[data-hue="3"]{--gl-hue:var(--ui-danger)}
+.gl-avatar[data-hue="4"]{--gl-hue:var(--ui-info,var(--ui-accent))}
+.gl-avatar[data-hue="5"]{--gl-hue:var(--openidea-change-modified,var(--ui-accent))}
+.gl-md pre{border:1px solid var(--ui-border);border-left:3px solid var(--ui-accent)}
+.gl-md :not(pre)>code{color:var(--ui-accent)}
+.gl-chip .view-icon{width:12px;height:12px;margin-right:4px}
+.gl-changes .gl-segmented>.gl-seg{flex:none;width:26px;min-width:26px;max-width:26px;height:22px;min-height:22px}
+.gl-fname-text{flex:0 1 auto;min-width:3em;max-width:75%}
+.gl-from,.gl-fdir{flex:1 1 0;min-width:0;white-space:nowrap}

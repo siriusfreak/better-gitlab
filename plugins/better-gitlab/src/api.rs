@@ -282,6 +282,10 @@ pub struct FileDiff {
     pub new_file: bool,
     pub deleted_file: bool,
     pub renamed_file: bool,
+    /// Read from the local repository: git calls it binary (GitLab's API leaves `diff` empty).
+    pub binary: bool,
+    /// GitLab (or the local read) left the patch out: too large to show.
+    pub too_large: bool,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]

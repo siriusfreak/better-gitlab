@@ -29,7 +29,12 @@
     if (onClick) { c.type = "button"; c.addEventListener("click", guard(onClick)); }
     if (title) c.title = title; return c;
   };
-  const avatar = name => { const a = el("span", (name || "?").slice(0, 1).toUpperCase(), "gl-avatar"); a.setAttribute("aria-hidden", "true"); return a; };
+  // Initials on a colour picked from the name, so the same person always looks the same.
+  const avatar = name => {
+    const a = el("span", (name || "?").slice(0, 1).toUpperCase(), "gl-avatar"); a.setAttribute("aria-hidden", "true");
+    let hash = 0; for (const c of String(name || "")) hash = (hash * 31 + c.codePointAt(0)) >>> 0;
+    a.dataset.hue = String(hash % 6); return a;
+  };
   const pipelineTone = status => ({ success: "success", failed: "danger", canceled: "neutral", skipped: "neutral", running: "info", pending: "warning", created: "warning", manual: "warning" })[status] || "neutral";
 
   // The page's error reporter (errors.js) logs each distinct error and notifies once.
@@ -78,7 +83,12 @@
     header.append(meta);
 
     const checks = el("div", null, "gl-checks");
-    if (m.pipeline) checks.append(chip(m.pipeline.label, pipelineTone(m.pipeline.status), () => send({ gl: "pipeline" }), "Open the pipeline"));
+    if (m.pipeline) {
+      const pipeline = chip(m.pipeline.label, pipelineTone(m.pipeline.status), () => send({ gl: "pipeline" }), "Open the pipeline");
+      const glyph = bridge.icon({ success: "success", failed: "ci-failed", canceled: "ci-skipped", skipped: "ci-skipped", running: "ci-pending", pending: "ci-pending", created: "ci-pending", manual: "ci-pending" }[m.pipeline.status] || "ci-pending");
+      if (glyph) { glyph.setAttribute("aria-hidden", "true"); pipeline.prepend(glyph); }
+      checks.append(pipeline);
+    }
     const needed = m.approvals.given + m.approvals.left;
     if (m.loading) checks.append(chip("Loading approvals…", "neutral"));
     else checks.append(chip(needed ? `Approvals ${m.approvals.given}/${needed}` : `Approved by ${m.approvals.given}`, m.approvals.left === 0 ? "success" : "warning", null, m.approvals.by.length ? `Approved by ${m.approvals.by.join(", ")}` : "No approvals yet"));
@@ -349,4 +359,174 @@
   }
 
   bodies["gitlab-mr"] = { mount };
+
+  // ---- Changes: the changed files as the IDE's changes tree shows them ------------------------------
+  // File icons from the IDE's set, status colours, +/− counts, unresolved threads and viewed marks on
+  // one line per file; folders with a single child folder fold into one row ("src/main/java").
+  const ICON_BY_NAME = { "cargo.toml": "file-cargo", "cargo.lock": "file-cargo-lock", "package.json": "file-npm", "dockerfile": "file-docker",
+    "makefile": "file-makefile", "cmakelists.txt": "file-cmake", "build": "file-bazel", "build.bazel": "file-bazel", "workspace": "file-bazel",
+    "module.bazel": "file-bazel", "jenkinsfile": "file-jenkins", "license": "file-license", "go.mod": "file-gomod", "go.work": "file-gowork",
+    "pyproject.toml": "file-pyproject", "requirements.txt": "file-requirements", "pipfile": "file-pipenv", ".gitignore": "file-git",
+    ".gitattributes": "file-git", ".env": "file-dotenv", "build.gradle": "file-gradle", "build.gradle.kts": "file-gradle-kts", "pom.xml": "file-maven" };
+  const ICON_BY_EXT = { rs: "file-rust", py: "file-python", ipynb: "file-jupyter", js: "file-js", mjs: "file-js", cjs: "file-js", jsx: "file-jsx",
+    ts: "file-ts", mts: "file-ts", tsx: "file-tsx", json: "file-json", md: "file-md", markdown: "file-md", yml: "file-yaml", yaml: "file-yaml",
+    toml: "file-toml", html: "file-html", htm: "file-html", css: "file-css", scss: "file-scss", sass: "file-sass", less: "file-less",
+    xml: "file-xml", xsd: "file-xsd", sh: "file-shell", bash: "file-shell", zsh: "file-shell", ps1: "file-powershell", bat: "file-windows",
+    sql: "file-sql", graphql: "file-graphql", gql: "file-graphql", proto: "file-proto", csv: "file-csv", properties: "file-properties",
+    java: "file-java", kt: "file-kotlin", kts: "file-kotlin-script", groovy: "file-groovy", gradle: "file-gradle", scala: "file-scala",
+    php: "file-php", pl: "file-perl", c: "file-c", cc: "file-cpp", cpp: "file-cpp", cxx: "file-cpp", h: "file-h", hpp: "file-h", m: "file-objc",
+    mm: "file-objcpp", cs: "file-csharp", fs: "file-fsharp", swift: "file-swift", go: "file-go", rb: "file-ruby", lua: "file-lua", zig: "file-zig",
+    dart: "file-dart", ex: "file-elixir", exs: "file-elixir", erl: "file-erlang", hs: "file-haskell", ml: "file-ocaml", clj: "file-clojure",
+    jl: "file-julia", r: "file-r", nix: "file-nix", tex: "file-latex", rst: "file-rst", adoc: "file-asciidoc", vue: "file-vue", svelte: "file-svelte",
+    astro: "file-astro", bzl: "file-bazel", bazel: "file-bazel", tf: "file-terraform", hcl: "file-hcl", lock: "file-lock", log: "file-log",
+    http: "file-http", txt: "file-text", png: "file-image", jpg: "file-image", jpeg: "file-image", gif: "file-image", svg: "file-image",
+    webp: "file-image", ico: "file-image", zip: "file-archive", gz: "file-archive", tgz: "file-archive", jar: "file-archive",
+    ttf: "file-font", otf: "file-font", woff: "file-font", woff2: "file-font", patch: "file-patch", diff: "file-patch", dockerfile: "file-docker" };
+  const fileIcon = name => {
+    const lower = name.toLowerCase();
+    if (ICON_BY_NAME[lower]) return ICON_BY_NAME[lower];
+    if (lower.startsWith("readme")) return "file-readme";
+    if (lower.includes("gitlab-ci")) return "file-yaml";
+    const dot = lower.lastIndexOf(".");
+    return (dot > 0 && ICON_BY_EXT[lower.slice(dot + 1)]) || "file";
+  };
+  const STATUS_LABEL = { added: "Added", deleted: "Deleted", renamed: "Renamed", modified: "Modified" };
+  const changesState = { collapsed: new Set(), selected: null };
+
+  function mountChanges(container, m, bridge) {
+    try { return mountChangesPage(container, m, bridge); }
+    catch (error) { report(error); container.replaceChildren(el("div", "The changed files could not be shown. Refresh to try again.", "gl-empty")); return () => {}; }
+  }
+
+  function mountChangesPage(container, m, bridge) {
+    const send = value => bridge.send({ ...value, iid: m.iid });
+    const icon = name => { const i = bridge.icon(name) || bridge.icon("file"); if (i) i.setAttribute("aria-hidden", "true"); return i; };
+    const files = Array.isArray(m.files) ? m.files : [];
+    const root = el("div", null, "gl-changes"); container.append(root);
+
+    // Header: totals, layout and viewed progress.
+    const bar = el("div", null, "gl-changes-bar");
+    const added = files.reduce((n, f) => n + (f.added || 0), 0), deleted = files.reduce((n, f) => n + (f.deleted || 0), 0);
+    const summary = el("span", null, "gl-changes-summary");
+    summary.append(el("strong", `${files.length} ${files.length === 1 ? "file" : "files"}`), el("span", ` +${added}`, "gl-plus"), el("span", ` −${deleted}`, "gl-minus"));
+    const viewedCount = files.filter(f => f.viewed).length;
+    if (files.length) summary.append(el("span", ` · ${viewedCount}/${files.length} viewed`, "gl-muted"));
+    if (m.local) { const local = el("span", " · local git", "gl-muted"); local.title = "Read from the local repository, not GitLab's diff API"; summary.append(local); }
+    bar.append(summary);
+    const layout = el("div", null, "gl-segmented"); layout.setAttribute("role", "group"); layout.setAttribute("aria-label", "Layout");
+    for (const [id, label, glyph] of [["tree", "Tree", "folder"], ["list", "Flat list", "list"]]) {
+      const b = el("button", null, "gl-seg"); b.type = "button"; b.title = label; b.setAttribute("aria-label", label); b.setAttribute("aria-pressed", String(m.layout === id));
+      const g = bridge.icon(glyph); if (g) b.append(g); else b.textContent = label;
+      b.addEventListener("click", guard(() => { if (m.layout !== id) send({ gl: "changes-layout", layout: id }); }));
+      layout.append(b);
+    }
+    bar.append(layout);
+    root.append(bar);
+    if (m.message) root.append(el("div", m.message, "gl-banner"));
+
+    const tree = el("div", null, "gl-ftree"); tree.setAttribute("role", "tree"); tree.setAttribute("aria-label", "Changed files"); tree.tabIndex = -1;
+    root.append(tree);
+
+    // Folders: a nested map, then single-child folder chains folded.
+    const build = () => {
+      const top = { dirs: new Map(), files: [] };
+      for (const f of files) {
+        const parts = f.path.split("/"); let node = top;
+        for (const part of parts.slice(0, -1)) { if (!node.dirs.has(part)) node.dirs.set(part, { dirs: new Map(), files: [] }); node = node.dirs.get(part); }
+        node.files.push(f);
+      }
+      const fold = (name, node) => {
+        while (node.files.length === 0 && node.dirs.size === 1) { const [child, inner] = [...node.dirs][0]; name = `${name}/${child}`; node = inner; }
+        return [name, node];
+      };
+      return { top, fold };
+    };
+
+    const rows = [];
+    const fileRow = (f, depth, label) => {
+      const row = el("div", null, `gl-frow gl-frow--file gl-status-${f.status}${f.viewed ? " gl-viewed" : ""}`);
+      row.setAttribute("role", "treeitem"); row.tabIndex = -1; row.dataset.path = f.path; row.style.setProperty("--depth", depth);
+      row.setAttribute("aria-label", `${f.path}, ${STATUS_LABEL[f.status] || f.status}${f.unresolved ? `, ${f.unresolved} unresolved` : ""}${f.viewed ? ", viewed" : ""}`);
+      const name = el("span", null, "gl-fname");
+      name.append(el("span", label, "gl-fname-text"));
+      if (f.oldPath) { const from = el("span", `← ${f.oldPath.split("/").pop()}`, "gl-from"); from.title = `Renamed from ${f.oldPath}`; name.append(from); }
+      row.append(el("span", null, "gl-twisty"), icon(fileIcon(label)), name);
+      const tail = el("span", null, "gl-ftail");
+      if (f.unresolved) { const badge = el("span", null, "gl-badge"); const g = bridge.icon("review-comment"); if (g) badge.append(g); badge.append(el("span", String(f.unresolved))); badge.title = `${f.unresolved} unresolved ${f.unresolved === 1 ? "thread" : "threads"}`; tail.append(badge); }
+      if (f.binary) tail.append(el("span", "binary", "gl-muted gl-small"));
+      else if (f.tooLarge) tail.append(el("span", "too large", "gl-muted gl-small"));
+      else { if (f.added) tail.append(el("span", `+${f.added}`, "gl-plus gl-small")); if (f.deleted) tail.append(el("span", `−${f.deleted}`, "gl-minus gl-small")); }
+      const check = el("input", null, "gl-viewed-check"); check.type = "checkbox"; check.checked = !!f.viewed; check.tabIndex = -1;
+      check.title = f.viewed ? "Viewed: uncheck to mark it unread" : "Mark as viewed"; check.setAttribute("aria-label", `Viewed ${f.path}`);
+      check.addEventListener("click", e => e.stopPropagation());
+      check.addEventListener("change", guard(() => send({ gl: "viewed", path: f.path, viewed: check.checked })));
+      tail.append(check);
+      row.append(tail);
+      row.title = `${f.oldPath ? `${f.oldPath} → ` : ""}${f.path}\nDouble-click to review it in the diff viewer`;
+      row.addEventListener("click", guard(() => select(row)));
+      row.addEventListener("mousedown", e => { if (e.detail > 1) e.preventDefault(); });
+      row.addEventListener("dblclick", guard(() => send({ gl: "review-file", path: f.path })));
+      rows.push(row); return row;
+    };
+    const dirRow = (key, label, depth, count) => {
+      const open = !changesState.collapsed.has(key);
+      const row = el("div", null, "gl-frow gl-frow--dir"); row.setAttribute("role", "treeitem"); row.setAttribute("aria-expanded", String(open));
+      row.tabIndex = -1; row.dataset.dir = key; row.style.setProperty("--depth", depth);
+      const twisty = el("span", null, "gl-twisty"); const chevron = bridge.icon(open ? "chevron-down" : "chevron-right"); if (chevron) twisty.append(chevron);
+      row.append(twisty, icon(open ? "folder-open" : "folder"), el("span", label, "gl-fname gl-dirname"), el("span", String(count), "gl-ftail gl-muted gl-small"));
+      const toggle = () => { if (open) changesState.collapsed.add(key); else changesState.collapsed.delete(key); draw(key); };
+      row.addEventListener("click", guard(() => { select(row); }));
+      row.addEventListener("dblclick", guard(toggle));
+      twisty.addEventListener("click", guard(e => { e.stopPropagation(); toggle(); }));
+      row.toggle = toggle; rows.push(row); return row;
+    };
+    const countFiles = node => node.files.length + [...node.dirs.values()].reduce((n, d) => n + countFiles(d), 0);
+
+    function draw(focusKey) {
+      rows.length = 0; tree.replaceChildren();
+      if (m.layout === "list") {
+        for (const f of [...files].sort((a, b) => a.path.localeCompare(b.path))) {
+          const row = fileRow(f, 0, f.path.split("/").pop());
+          const dir = f.path.includes("/") ? f.path.slice(0, f.path.lastIndexOf("/")) : "";
+          if (dir) row.querySelector(".gl-fname").append(el("span", dir, "gl-fdir"));
+          tree.append(row);
+        }
+      } else {
+        const { top, fold } = build();
+        const walk = (node, depth, prefix) => {
+          for (const [name, child] of [...node.dirs].sort((a, b) => a[0].localeCompare(b[0]))) {
+            const [label, inner] = fold(name, child); const key = prefix + label;
+            tree.append(dirRow(key, label, depth, countFiles(inner)));
+            if (!changesState.collapsed.has(key)) walk(inner, depth + 1, key + "/");
+          }
+          for (const f of [...node.files].sort((a, b) => a.path.localeCompare(b.path))) tree.append(fileRow(f, depth, f.path.split("/").pop()));
+        };
+        walk(top, 0, "");
+      }
+      if (m.loading) { const busy = el("div", m.loading, "gl-frow gl-loading"); busy.setAttribute("role", "status"); tree.append(busy); }
+      if (!files.length && !m.loading) tree.append(el("div", "This merge request changes no files.", "gl-empty"));
+      const target = rows.find(r => (focusKey && r.dataset.dir === focusKey) || r.dataset.path === changesState.selected || r.dataset.dir === changesState.selected) || rows[0];
+      if (target) { target.tabIndex = 0; if (target.dataset.path === changesState.selected || target.dataset.dir === changesState.selected) target.setAttribute("aria-selected", "true"); if (focusKey) target.focus({ preventScroll: true }); }
+    }
+    function select(row, focus = true) {
+      for (const r of rows) { r.tabIndex = -1; r.removeAttribute("aria-selected"); }
+      row.tabIndex = 0; row.setAttribute("aria-selected", "true"); changesState.selected = row.dataset.path || row.dataset.dir;
+      if (focus) row.focus({ preventScroll: true });
+      row.scrollIntoView({ block: "nearest" });
+    }
+    tree.addEventListener("keydown", guard(e => {
+      const at = rows.indexOf(document.activeElement); if (at < 0) return;
+      const row = rows[at];
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); const next = rows[Math.max(0, Math.min(rows.length - 1, at + (e.key === "ArrowDown" ? 1 : -1)))]; select(next); }
+      else if (e.key === "Home" || e.key === "End") { e.preventDefault(); select(rows[e.key === "Home" ? 0 : rows.length - 1]); }
+      else if (e.key === "Enter" && row.dataset.path) { e.preventDefault(); send({ gl: "review-file", path: row.dataset.path }); }
+      else if (e.key === " " && row.dataset.path) { e.preventDefault(); const check = row.querySelector(".gl-viewed-check"); check.checked = !check.checked; send({ gl: "viewed", path: row.dataset.path, viewed: check.checked }); }
+      else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && row.dataset.dir) { const open = row.getAttribute("aria-expanded") === "true"; if ((e.key === "ArrowLeft") === open) { e.preventDefault(); row.toggle(); } }
+      else if (e.key === "Enter" && row.dataset.dir) { e.preventDefault(); row.toggle(); }
+    }));
+    draw(null);
+    return () => {};
+  }
+  bodies["gitlab-changes"] = { mount: mountChanges };
+
 })();

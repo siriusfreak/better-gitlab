@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use openidea_plugin::Error;
 use openidea_plugin::host::{self, storage};
-use openidea_plugin::views::{Body, Button, TreeItem, View, ViewEvent};
+use openidea_plugin::views::{Body, Button, View};
 use serde_json::Value;
 
 use crate::api::{self, Commit, DiffRefs, Discussion, DraftNote, FileDiff};
@@ -426,54 +426,24 @@ fn set_viewed(project: &str, iid: u64, path: &str, sha: Option<String>) -> Resul
 
 const LAYOUT_KEY: &str = "files-layout";
 
-fn files_as_list() -> bool {
-    storage::get(LAYOUT_KEY).ok().flatten().as_deref() == Some("list")
+/// The body kind of the Changes page (web/gitlab-mr.js).
+pub(crate) const CHANGES_KIND: &str = "gitlab-changes";
+
+/// Added and removed lines in a patch.
+fn line_counts(patch: &str) -> (usize, usize) {
+    let mut counts = (0, 0);
+    for line in patch.lines() {
+        match line.as_bytes().first() {
+            Some(b'+') => counts.0 += 1,
+            Some(b'-') => counts.1 += 1,
+            _ => {}
+        }
+    }
+    counts
 }
 
-/// A list of full paths, or the directories as parents of their files.
-fn file_items(files: &[FileDiff], is_viewed: impl Fn(&str) -> bool, as_list: bool) -> Vec<TreeItem> {
-    let mut items: Vec<TreeItem> = Vec::new();
-    let mut dirs: BTreeMap<String, ()> = BTreeMap::new();
-
-    for file in files {
-        let lines = parse_diff(&file.diff);
-        let detail = format!("+{} -{}", lines.iter().filter(|l| l.kind == '+').count(), lines.iter().filter(|l| l.kind == '-').count());
-        let path = file.new_path.as_str();
-        let (parent, label) = match (as_list, path.rsplit_once('/')) {
-            (false, Some((dir, name))) => (Some(dir), name),
-            _ => (None, path),
-        };
-
-        if let Some(dir) = parent {
-            let mut prefix = String::new();
-            let mut grand: Option<String> = None;
-            for segment in dir.split('/') {
-                if !prefix.is_empty() {
-                    prefix.push('/');
-                }
-                prefix.push_str(segment);
-                if dirs.insert(prefix.clone(), ()).is_none() {
-                    let mut item = TreeItem::new(&format!("dir:{prefix}"), segment).expandable(true);
-                    if let Some(grand) = &grand {
-                        item = item.parent(&format!("dir:{grand}"));
-                    }
-                    items.push(item);
-                }
-                grand = Some(prefix.clone());
-            }
-        }
-
-        let mut item = TreeItem::new(&format!("file:{path}"), label).detail(&detail);
-        if let Some(dir) = parent {
-            item = item.parent(&format!("dir:{dir}"));
-        }
-        if is_viewed(path) {
-            item = item.icon("check");
-        }
-        items.push(item);
-    }
-
-    items
+fn files_as_list() -> bool {
+    storage::get(LAYOUT_KEY).ok().flatten().as_deref() == Some("list")
 }
 
 impl GitLab {
@@ -508,160 +478,99 @@ impl GitLab {
             self.active_commit().map(|commit| commit.id.as_str()))).map_err(|_| Error::Stale)
     }
 
-    pub(crate) fn render_files(&mut self, ctx: &openidea_plugin::Invocation) -> Result<View, Error> {
-        let Some(iid) = Self::selected() else {
-            return Ok(View::message("Select a merge request in the GitLab window."));
-        };
-
-        let project = gitlab_project(ctx)?.path;
-        self.ensure_details(&project, iid)?;
-        self.ensure_diffs(&project, iid)?;
-        let details = self.details.as_ref().ok_or("The merge request is not loaded; refresh it.")?;
-        let refresh = Button::new("refresh", "Refresh").icon("refresh");
-        let files = self.diffs.as_ref().map(|(_, d)| d.as_slice()).unwrap_or_default();
-        if files.is_empty() {
-            return Ok(View::message(&format!("!{iid} has no changed files.")).button(refresh));
-        }
-
-        let head = details.mr.diff_refs.as_ref().map(|r| r.head_sha.as_str()).unwrap_or("");
-        let commits = last_commits(ctx, details.mr.diff_refs.as_ref());
-        let marks = viewed(&project, iid);
-        let is_viewed = |path: &str| marks.get(path).is_some_and(|sha| sha == version(&commits, path, head));
-        let done = files.iter().filter(|f| is_viewed(&f.new_path)).count();
-        let as_list = files_as_list();
-        let layout = match as_list {
-            true => Button::new("layout", "Tree").icon("module"),
-            false => Button::new("layout", "List").icon("module"),
-        };
-
-        let context = self.review_context(ctx)?;
-        let mut items = file_items(files, is_viewed, as_list);
-        for item in &mut items {
-            if let Some(path) = item.key.strip_prefix("file:") {
-                item.key = format!("file:{}", serde_json::to_string(&(&context, path)).map_err(|_| Error::Stale)?);
-            }
-        }
-        let action = |kind: &str| format!("file-action:{}", serde_json::to_string(&(&context, kind)).unwrap_or_default());
-        Ok(View::new(Body::Tree(items))
-            .button(layout)
-            .button(Button::new(&action("mark-all"), "Mark All Viewed").icon("check"))
-            .button(Button::new(&action("clear"), "Clear Viewed").icon("undo"))
-            .button(refresh)
-            .status(&format!("!{iid} · {done} of {} files viewed · double-click a file to toggle", files.len())))
-    }
-
-    pub(crate) fn handle_files(&mut self, event: ViewEvent, ctx: &openidea_plugin::Invocation) -> Result<(), Error> {
-        let Some(iid) = Self::selected() else { return Ok(()) };
-        let project = gitlab_project(ctx)?.path;
-        let context = self.review_context(ctx)?;
-        let decode = |key: &str, prefix: &str| -> Result<Option<String>, Error> {
-            let Some(payload) = key.strip_prefix(prefix).filter(|payload| payload.len() <= 2 * 1024 * 1024) else { return Ok(None); };
-            let Ok((owner, value)) = serde_json::from_str::<(String, String)>(payload) else { return Ok(None); };
-            if owner != context { return Err("This Files callback belongs to another source page; refresh Files.".into()); }
-            Ok(Some(value))
-        };
-        let event = if let ViewEvent::Button(key) = event {
-            if key == "mark-all" || key == "clear" { return Ok(()); }
-            match decode(&key, "file-action:")? { Some(kind) if matches!(kind.as_str(), "mark-all" | "clear") => ViewEvent::Button(kind),
-                _ => ViewEvent::Button(key) }
-        } else { event };
-        let head = self.details.as_ref().and_then(|d| d.mr.diff_refs.clone());
-        let commits = || last_commits(ctx, head.as_ref());
-        let head_sha = head.as_ref().map(|r| r.head_sha.clone()).unwrap_or_default();
-        let listed: Vec<String> =
-            self.diffs.as_ref().filter(|(i, _)| *i == iid).map(|(_, d)| d.iter().map(|f| f.new_path.clone()).collect()).unwrap_or_default();
-
-        match event {
-            ViewEvent::Activate(key) => {
-                let Some(path) = decode(&key, "file:")?.filter(|path| listed.iter().any(|listed| listed == path)) else { return Ok(()) };
-                safe::repo_file_path(&path)?;
-                if path.len() > 4096 || path.chars().any(char::is_control) { return Err(Error::Stale); }
-                let sha = version(&commits(), &path, &head_sha).to_owned();
-                let on = viewed(&project, iid).get(&path) != Some(&sha);
-                set_viewed(&project, iid, &path, on.then_some(sha))?;
-            }
-            ViewEvent::Button(id) if id == "layout" => {
-                storage::set(LAYOUT_KEY, if files_as_list() { "tree" } else { "list" })?;
-            }
-            ViewEvent::Button(id) if id == "mark-all" => {
-                let commits = commits();
-                let marks: BTreeMap<String, String> =
-                    listed.iter().map(|p| (p.clone(), version(&commits, p, &head_sha).to_owned())).collect();
-                storage::set(&viewed_key(&project, iid), &serde_json::to_string(&marks).map_err(|e| Error::Failed(e.to_string()))?)?;
-            }
-            ViewEvent::Button(id) if id == "clear" => storage::set(&viewed_key(&project, iid), "{}")?,
-            ViewEvent::Button(id) if id == "refresh" => {
-                self.diffs = None;
-                self.reload_merge_request(iid);
-
-                return Ok(());
-            }
-            _ => return Ok(()),
-        }
-
-        self.refresh_section(Section::Files);
-        self.refresh_section(Section::Changes);
-
-        Ok(())
-    }
-
-    /// The changed files as a tree with their unresolved thread counts. Double-click (or Enter) opens a
-    /// file in the IDE's diff viewer with its threads, where you comment, reply and resolve.
-    fn render_changes_tree(&mut self, project: &str, iid: u64) -> Result<View, Error> {
+    fn render_changes_tree(&mut self, ctx: &openidea_plugin::Invocation, project: &str, iid: u64) -> Result<View, Error> {
         let mr = self.details.as_ref().ok_or("The merge request is not loaded; refresh it.")?.mr.clone();
-        // Hundreds of changed files take seconds to read: read in the background, page by page.
-        let (files, complete) = match crate::review_diff::cached_changes(project, &mr) {
+        // Read in the background (the local repository, else GitLab page by page): shown as it arrives.
+        let (files, loading) = match crate::review_diff::cached_changes(project, &mr) {
             Some(files) => {
                 self.diffs = Some((iid, files.clone()));
-                (files, true)
+                (files, None)
             }
             None => {
                 self.background.want_changes(project, &mr);
-                match self.background.changes_so_far(iid) {
-                    Some(files) => (files.to_vec(), false),
-                    None => return Ok(View::message("Loading the changed files…").button(Button::new("refresh", "Refresh").icon("refresh"))),
-                }
+                let activity = self.background.changes_activity(iid).unwrap_or("Loading the changed files…");
+                (self.background.changes_so_far(iid).map(<[FileDiff]>::to_vec).unwrap_or_default(), Some(activity))
             }
         };
         let details = self.details.as_ref().ok_or("The merge request is not loaded; refresh it.")?;
         let threads: Vec<Discussion> = self.threads.get(&iid).cloned().unwrap_or_default();
         let unresolved = crate::review_diff::unresolved_by_path(&threads);
-        let rows = crate::review_diff::change_rows(&files, &unresolved, false);
-        let items: Vec<TreeItem> = rows
+        let head = details.mr.diff_refs.as_ref().map(|r| r.head_sha.clone()).unwrap_or_default();
+        let commits = match loading {
+            None => last_commits(ctx, details.mr.diff_refs.as_ref()),
+            Some(_) => BTreeMap::new(),
+        };
+        let marks = viewed(project, iid);
+        let rows: Vec<Value> = files
             .iter()
-            .map(|row| {
-                let mut item = TreeItem::new(&row.key, &row.label);
-                if let Some(parent) = &row.parent {
-                    item = item.parent(parent);
-                }
-                if let Some(detail) = &row.detail {
-                    item = item.detail(detail);
-                }
-                match &row.file {
-                    None => item.icon("folder").expandable(!self.changes_collapsed.contains(&row.key)),
-                    Some((_, status)) => item.icon(match *status { "added" => "add", "deleted" => "remove", _ => "file" }),
-                }
+            .map(|file| {
+                let (added, deleted) = line_counts(&file.diff);
+                serde_json::json!({
+                    "path": file.new_path,
+                    "oldPath": (file.old_path != file.new_path).then_some(&file.old_path),
+                    "status": crate::review_diff::status(file),
+                    "added": added,
+                    "deleted": deleted,
+                    "binary": file.binary,
+                    "tooLarge": file.too_large,
+                    "unresolved": unresolved.get(&file.new_path).copied().unwrap_or(0),
+                    "viewed": marks.get(&file.new_path).is_some_and(|sha| sha == version(&commits, &file.new_path, &head)),
+                })
             })
             .collect();
-        let mut items = items;
-        if !complete {
-            items.push(TreeItem::new("changes:loading", &format!("Loading more changed files… ({} so far)", files.len())).icon("ci-pending"));
-        }
+        let viewed_count = rows.iter().filter(|r| r["viewed"] == true).count();
         let total: usize = unresolved.values().sum();
-        let mut view = match items.is_empty() {
-            true => View::message("This merge request changes no files."),
-            false => View::new(Body::Tree(items)),
-        }
-        .button(Button::new("changes-window", "Open in Changes Window").icon("diff"))
-        .button(Button::new("refresh", "Refresh").icon("refresh"));
+        let data = serde_json::json!({
+            "iid": iid,
+            "files": rows,
+            "layout": if files_as_list() { "list" } else { "tree" },
+            "loading": loading,
+            "local": crate::local_diff::root_of(project).is_some(),
+            "message": self.status,
+        });
+        let mut view = View::new(Body::Other { kind: CHANGES_KIND.into(), data: data.to_string() })
+            .button(Button::new("changes-window", "Open in Changes Window").icon("diff"))
+            .button(Button::new("refresh", "Refresh").icon("refresh"));
         if !details.drafts.is_empty() {
             view = view.button(Button::new("submit", &format!("Submit Review ({})", details.drafts.len())).icon("send"));
         }
-        let summary = format!(
-            "{} files · {total} unresolved · double-click a file to review it in the diff viewer",
-            files.len()
-        );
+        let summary = match loading {
+            Some(_) => format!("!{iid} · {} files so far", files.len()),
+            None => format!("!{iid} · {} files · {viewed_count} viewed · {total} unresolved", files.len()),
+        };
         Ok(view.status(&match &self.status { Some(status) => format!("{status} · {summary}"), None => summary }))
+    }
+
+    /// The Changes page's own messages: open a file's review diff, mark viewed, switch the layout.
+    pub(crate) fn handle_changes_page(&mut self, action: &str, message: &Value, ctx: &openidea_plugin::Invocation) -> Result<bool, Error> {
+        let path = || message["path"].as_str().filter(|p| !p.is_empty() && p.len() <= 4096).map(str::to_owned).ok_or(Error::Stale);
+        match action {
+            "review-file" => self.open_review_file(ctx, &path()?).map(|()| true),
+            "viewed" => {
+                let path = path()?;
+                let repo = gitlab_project(ctx)?;
+                let iid = self.checked_selection(&repo, ctx)?;
+                let listed = self.diffs.as_ref().filter(|(i, _)| *i == iid).is_some_and(|(_, files)| files.iter().any(|f| f.new_path == path));
+                if !listed {
+                    return Err(Error::Stale);
+                }
+                let refs = self.details.as_ref().and_then(|d| d.mr.diff_refs.clone());
+                let head = refs.as_ref().map(|r| r.head_sha.clone()).unwrap_or_default();
+                let sha = match message["viewed"].as_bool().unwrap_or(false) {
+                    true => Some(version(&last_commits(ctx, refs.as_ref()), &path, &head).to_owned()),
+                    false => None,
+                };
+                set_viewed(&repo.path, iid, &path, sha)?;
+                crate::refresh_mr_view(DETAILS);
+                Ok(true)
+            }
+            "changes-layout" => {
+                storage::set(LAYOUT_KEY, if message["layout"] == "list" { "list" } else { "tree" })?;
+                crate::refresh_mr_view(DETAILS);
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
     }
 
     /// Opens `path` of the selected merge request as a reviewable diff.
@@ -704,7 +613,7 @@ impl GitLab {
         self.ensure_details(&project, iid)?;
         // The changes tree reads the files in the background; the other pages need them now.
         if self.active_commit().is_none() && !crate::preference(CLASSIC_CHANGES_KEY, false) {
-            return self.render_changes_tree(&project, iid);
+            return self.render_changes_tree(ctx, &project, iid);
         }
         self.ensure_diffs(&project, iid)?;
 

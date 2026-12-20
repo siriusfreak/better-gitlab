@@ -1,11 +1,12 @@
 id = "gleisdreieck.better-gitlab"
 name = "Better GitLab"
-version = "1.0.3"
+version = "1.0.4"
 description = """GitLab merge request review in OpenIDEA, on gitlab.com or a self-hosted server. Review in the IDE's own diff viewer with the threads on their lines: comment, reply, resolve, and keep comments pending until you submit the review. The GitLab Changes tool window lists the changed files with their unresolved threads; the editor shows the current branch's open threads at the end of their lines. The GitLab window lists merge requests with filters (cached, so it opens at once), shows Details with approvals, pipeline and merge, the discussion, commits and pipelines with job logs, checks out branches in one step, and creates merge requests. Based on aritti.gitlab by Arnaud Ritti."""
 authors = ["gleisdreieck contributors", "Arnaud Ritti (aritti.gitlab)"]
 homepage = "https://github.com/siriusfreak/better-gitlab"
 license = "MIT"
 change-notes = """\
+1.0.4: Changes come from local git (missing commits fetched in the background; the API as fallback). Changes and Files are one tab drawn like the IDE's changes tree: file icons, status colours, +/- counts, threads, viewed checkboxes, folded folders. More colour on the page. \
 1.0.3: Navigation no longer waits for background work: GitLab is read in the background one request at a time, only while you are not clicking, so a click waits for at most one request. A merge request opens at once from the list and fills in; changed files and timelines load in the background; review diffs open without reading all files again. New command GitLab: Copy Timing Report (times, counts and sizes only). \
 1.0.2: Fixes the Merge Requests window hanging on macOS with a flood of "Script error." notifications; page errors go to the IDE log, shown once. \
 1.0.1: GitLab server accepts a bare host (gitlab.example.com). \

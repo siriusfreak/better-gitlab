@@ -96,6 +96,13 @@ fn status(branch: &str) -> RepositoryStatus {
     }
 }
 
+/// The data of the Changes page (`gitlab-changes`).
+fn changes_page(view: &View) -> serde_json::Value {
+    let Body::Other { kind, data } = &view.body else { panic!("{view:?}") };
+    assert_eq!(kind, "gitlab-changes", "{view:?}");
+    serde_json::from_str(data).unwrap()
+}
+
 /// Runs the background reading to its end, as the page's poll does while the user is idle.
 fn settle(plugin: &mut GitLab, host: &MockHost) {
     for _ in 0..200 {
@@ -1057,42 +1064,6 @@ fn local_drafts_tab_flags_stale_heads_and_submits_as_review_drafts() {
     storage::set(sections::SECTION_KEY, "drafts").unwrap();
     assert!(plugin.handle(DETAILS, ViewEvent::Button("draft-submit".into()), &host.invocation()).is_err());
     assert_eq!(local_drafts::Store::load("g/p", 7).unwrap().items.len(), 1);
-}
-
-#[test]
-fn files_view_toggles_viewed_without_page_scripts_and_switches_layout() {
-    let host = setup();
-    host.on_process("git", |_, _| Ok(ProcessOutput { status: Some(128), stdout: String::new(), stderr: "bad object".into() }));
-    let mut plugin = selected(&host);
-    let items = |plugin: &mut GitLab| {
-        let view = render_in(plugin, Section::Files, &host);
-        let Body::Tree(items) = view.body else { panic!("{view:?}") };
-
-        items
-    };
-
-    let tree = items(&mut plugin);
-    assert_eq!(tree.len(),2);assert_eq!(tree[0].key,"dir:src");
-    let (_,path): (String,String)=serde_json::from_str(tree[1].key.strip_prefix("file:").unwrap()).unwrap();assert_eq!(path,"src/a.rs");
-    assert_eq!(tree[1].parent.as_deref(), Some("dir:src"));
-    assert!(tree[1].icon.is_none());
-
-    handle_in(&mut plugin, Section::Files, ViewEvent::Activate(tree[1].key.clone()), &host);
-
-    assert_eq!(storage::get("viewed:g/p:7").unwrap().unwrap(), r#"{"src/a.rs":"abcdef1"}"#);
-    assert_eq!(items(&mut plugin)[1].icon.as_deref(), Some("check"));
-    assert!(changes_html(&mut plugin, &host).contains(" checked"));
-
-    handle_in(&mut plugin, Section::Files, ViewEvent::Button("layout".into()), &host);
-    let list = items(&mut plugin);
-    assert_eq!((list.len(), list[0].label.as_str(), list[0].parent.as_deref()), (1, "src/a.rs", None));
-
-    handle_in(&mut plugin, Section::Files, ViewEvent::Activate("file:nope".into()), &host);
-    handle_in(&mut plugin, Section::Files, ViewEvent::Button("clear".into()), &host);
-    assert_eq!(storage::get("viewed:g/p:7").unwrap().unwrap(), "{}");
-
-    handle_in(&mut plugin, Section::Files, ViewEvent::Button("mark-all".into()), &host);
-    assert_eq!(storage::get("viewed:g/p:7").unwrap().unwrap(), r#"{"src/a.rs":"abcdef1"}"#);
 }
 
 #[test]
@@ -3277,7 +3248,7 @@ fn section_buttons_list_the_sections_with_the_active_one_marked() {
     let view = plugin.render(DETAILS, None, &host.invocation()).unwrap();
 
     let ids: Vec<&str> = section_buttons(&view).into_iter().map(|(id, _)| id).collect();
-    assert_eq!(ids, ["section:overview", "section:discussion", "section:changes", "section:files", "section:commits", "section:pipelines"]);
+    assert_eq!(ids, ["section:overview", "section:discussion", "section:changes", "section:commits", "section:pipelines"]);
     assert_eq!(section_buttons(&view)[0].1, "● Overview");
     assert_eq!(section_buttons(&view)[1].1, "Discussion (1)", "unresolved threads");
 
@@ -3299,7 +3270,7 @@ fn clicking_a_section_button_switches_the_view_and_stores_it() {
     plugin.render(DETAILS, None, &host.invocation()).unwrap();
     settle(&mut plugin, &host);
     let view = plugin.render(DETAILS, None, &host.invocation()).unwrap();
-    assert!(matches!(view.body, Body::Tree(_)), "the changed files: {view:?}");
+    assert!(!changes_page(&view)["files"].as_array().unwrap().is_empty(), "the changed files: {view:?}");
 }
 
 #[test]
@@ -3357,18 +3328,6 @@ fn badges_use_cached_data_and_make_no_api_call() {
 
     assert_eq!(host.requests().len(), before);
     assert!(view.toolbar.iter().any(|b| b.id == "section:commits"));
-}
-
-#[test]
-fn files_section_toggles_viewed_and_refreshes_the_window() {
-    let host = setup();
-    let mut plugin = selected(&host);
-    render_in(&mut plugin, Section::Files, &host);
-    let before = host.refreshed_views().len();
-
-    handle_in(&mut plugin, Section::Files, ViewEvent::Button("clear".into()), &host);
-
-    assert!(host.refreshed_views()[before..].contains(&LIST.to_owned()));
 }
 
 mod existing_worktree_tests {
@@ -4352,27 +4311,6 @@ mod diff_line_bounds_receipts {
     }
 }
 
-mod files_callback_context_receipts {
-    use super::*;
-    fn switch(host:&MockHost,plugin:&mut GitLab) {
-        host.on_fetch(|request| {let mut request=request.clone();let other=request.url.contains("/merge_requests/8");request.url=request.url.replace("/merge_requests/8","/merge_requests/7");let mut response=gitlab(&request)?;
-            if other && request.url.split('?').next()==Some("https://gitlab.com/api/v4/projects/g%2Fp/merge_requests/7") {response.body=MR.replace("\"iid\": 7","\"iid\": 8").into_bytes();}Ok(response)});
-        plugin.handle(LIST,ViewEvent::Select("mr:8".into()),&host.invocation()).unwrap();render_in(plugin,Section::Files,host);
-    }
-    #[test]
-    fn captured_file_row_does_not_mark_the_same_path_in_a_new_merge_request() {
-        let host=setup();let mut plugin=selected(&host);let view=render_in(&mut plugin,Section::Files,&host);
-        let Body::Tree(items)=view.body else {panic!("file rows")};let key=items.iter().find(|item|item.key.starts_with("file:")).unwrap().key.clone();
-        switch(&host,&mut plugin);let before=host.storage();let _=plugin.handle(DETAILS,ViewEvent::Activate(key),&host.invocation());assert_eq!(host.storage(),before);assert!(writes(&host).is_empty());
-    }
-    #[test]
-    fn captured_clear_viewed_button_does_not_clear_a_new_merge_request() {
-        let host=setup();let mut plugin=selected(&host);let view=render_in(&mut plugin,Section::Files,&host);
-        let key=view.toolbar.iter().find(|button|button.label=="Clear Viewed").unwrap().id.clone();
-        switch(&host,&mut plugin);storage::set("viewed:g/p:8",r#"{"src/a.rs":"abcdef1"}"#).unwrap();let before=host.storage();
-        let _=plugin.handle(DETAILS,ViewEvent::Button(key),&host.invocation());assert_eq!(host.storage(),before);assert!(writes(&host).is_empty());
-    }
-}
 
 mod grouped_ui_parity_tests {
     use super::*;
@@ -5593,7 +5531,8 @@ mod mr_page {
         let steps = tick_all(&mut plugin, &host, DETAILS);
         assert!(steps.iter().all(|n| *n <= 1), "{steps:?}");
         let view = plugin.render(DETAILS, None, &host.invocation()).unwrap();
-        assert!(format!("{view:?}").contains("file:"), "{view:?}");
+        let page = changes_page(&view);
+        assert!(page["loading"].is_null() && !page["files"].as_array().unwrap().is_empty(), "{page}");
     }
 
     #[test]
@@ -5667,6 +5606,44 @@ mod review_diffs {
         host
     }
 
+    /// With the commits in the local repository (a real git fixture), Changes and the review
+    /// diff come from git: no diff or file request to GitLab.
+    #[test]
+    fn the_changes_come_from_the_local_repository_when_it_has_the_commits() {
+        let (dir, base, head) = crate::local_diff::tests::fixture();
+        let clone = dir.path.join("clone").to_string_lossy().into_owned();
+        crate::local_diff::set_test_root(Some(&clone));
+        let host = setup();
+        let (b, h) = (base.clone(), head.clone());
+        host.on_fetch(move |r| {
+            let path = r.url.strip_prefix("https://gitlab.com").unwrap_or("");
+            if path.split('?').next() == Some("/api/v4/projects/g%2Fp/merge_requests/7") {
+                return ok(&MR.replace("\"head_sha\": \"abcdef1\"", &format!("\"head_sha\": \"{h}\"")).replace("\"base_sha\": \"abcdef0\"", &format!("\"base_sha\": \"{b}\"")));
+            }
+            gitlab(r)
+        });
+        let mut plugin = selected_with_head(&host);
+        storage::set(sections::SECTION_KEY, "changes").unwrap();
+        let first = plugin.render(DETAILS, None, &host.invocation()).unwrap();
+        assert!(changes_page(&first)["loading"].is_string());
+        settle(&mut plugin, &host);
+        let page = changes_page(&plugin.render(DETAILS, None, &host.invocation()).unwrap());
+        crate::local_diff::set_test_root(None);
+        let paths: Vec<&str> = page["files"].as_array().unwrap().iter().map(|f| f["path"].as_str().unwrap()).collect();
+        assert_eq!(paths, ["added.md", "gone.txt", "logo.png", "src/keep.rs", "src/new name.rs"]);
+        assert_eq!(page["local"], true);
+        assert_eq!(page["files"][2]["binary"], true);
+        assert_eq!(page["files"][4]["oldPath"], "src/old name.rs");
+        assert!(!host.requests().iter().any(|r| r.url.contains("/diffs")), "no diff request: the head was fetched and diffed locally");
+
+        crate::local_diff::set_test_root(Some(&clone));
+        plugin.handle(DETAILS, ViewEvent::Activate("file:src/keep.rs".into()), &host.invocation()).unwrap();
+        crate::local_diff::set_test_root(None);
+        let opened = host.opened_review_diffs();
+        assert_eq!(opened[0].0.right.as_deref(), Some("fn a() {}\nfn b2() {}\nfn c() {}\n"));
+        assert!(!host.requests().iter().any(|r| r.url.contains("/repository/files/")), "file contents from git");
+    }
+
     fn selected_with_head(host: &MockHost) -> GitLab {
         let mut plugin = GitLab::default();
         plugin.handle(LIST, ViewEvent::Select("mr:7".into()), &host.invocation()).unwrap();
@@ -5698,10 +5675,23 @@ mod review_diffs {
         plugin.render(DETAILS, None, &host.invocation()).unwrap();
         settle(&mut plugin, &host);
         let view = plugin.render(DETAILS, None, &host.invocation()).unwrap();
-        let Body::Tree(items) = &view.body else { panic!("{view:?}") };
-        let file = items.iter().find(|i| i.key == "file:src/a.rs").expect("the file");
-        assert_eq!(file.detail.as_deref(), Some("1 unresolved"));
-        assert!(items.iter().any(|i| i.key == "dir:src"));
+        let page = changes_page(&view);
+        let file = page["files"].as_array().unwrap().iter().find(|f| f["path"] == "src/a.rs").expect("the file").clone();
+        assert_eq!(file["unresolved"], 1);
+        assert_eq!(file["status"], "modified");
+        assert!(file["added"].as_u64().unwrap() > 0, "{file}");
+        assert_eq!(file["viewed"], false);
+        assert!(page["loading"].is_null());
+
+        // Viewed marks are part of Changes now (no separate Files tab).
+        let message = |m: serde_json::Value| serde_json::json!({"channel":"ui-kit","sequence":0,"targetView":DETAILS,"frameId":"a".repeat(32),"project":"/project","op":"opaque-message","message":m.to_string()});
+        ui_kit::web::reveal_view(DETAILS, include_str!("ui_config.json")).unwrap();
+        plugin.handle(DETAILS, ViewEvent::Message(message(serde_json::json!({"gl":"viewed","iid":7,"path":"src/a.rs","viewed":true})).to_string()), &host.invocation()).unwrap();
+        let view = plugin.render(DETAILS, None, &host.invocation()).unwrap();
+        assert_eq!(changes_page(&view)["files"][0]["viewed"], true);
+        assert!(view.status.unwrap().contains("1 viewed"));
+        plugin.handle(DETAILS, ViewEvent::Message(message(serde_json::json!({"gl":"changes-layout","iid":7,"layout":"list"})).to_string()), &host.invocation()).unwrap();
+        assert_eq!(changes_page(&plugin.render(DETAILS, None, &host.invocation()).unwrap())["layout"], "list");
 
         plugin.handle(DETAILS, ViewEvent::Activate("file:src/a.rs".into()), &host.invocation()).unwrap();
 

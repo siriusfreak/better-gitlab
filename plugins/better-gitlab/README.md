@@ -26,7 +26,7 @@ Based on [aritti.gitlab](https://github.com/arnaud-ritti/openidea-plugins/tree/m
       Type the bare host: OpenIDEA 0.1.61 checks the field on every keystroke and drops `:` and `/` while you type a URL ([openidea#11648](https://github.com/l0ng-ai/openidea/issues/11648)). A server with a port or a path prefix needs the full URL: paste it, e.g. `https://gitlab.example.com:8443/gitlab`. `https://` is assumed; plain HTTP isn't supported.
 4. Run **GitLab: Create Access Token** (or click **Create Access Token** in the GitLab tool window). GitLab's token page opens with the name `OpenIDEA GitLab` and the `api` and `read_user` scopes filled in.
 5. Paste the token into Settings › Plugins › Better GitLab › **GitLab personal access token**.
-6. Optional permissions, in Settings › Plugins › Better GitLab › **Permissions**: `events` (status bar and threads in the editor), `process:git` (checkout, worktrees, clone) and `project.read` (jump to lines, child repositories).
+6. Optional permissions, in Settings › Plugins › Better GitLab › **Permissions**: `events` (status bar and threads in the editor), `process:git` (checkout, worktrees, clone, changes read from the local repository) and `project.read` (jump to lines, child repositories).
 7. Open the **GitLab** tool window (left). Your merge requests appear. A self-hosted server asks once whether to send your token there. Double-click a merge request to open it in **Details**.
 
 If the window shows a message instead of merge requests, it names the setting or permission to change. See [Troubleshooting](#troubleshooting).
@@ -298,7 +298,7 @@ Optional permissions are off until you allow them in Settings › Plugins › Be
 | `clipboard` | **Copy Link**, the snippet URL | The link is shown in a notification that says the permission is off. |
 | `project.read` | Jumping to a thread's line, threads in the editor, finding the repositories in child folders | A thread's double-click opens its GitLab page. **Repository** offers only the window's own repository. |
 | `events` | Status bar item and threads in the editor | Neither is shown. |
-| `process:git` | **Check Out Branch**, worktrees, clone, **Share Project**, Viewed tracking, reading the remotes of child repositories | Those actions fail with a message to allow git. Viewed compares with the head commit. Child repositories aren't found. |
+| `process:git` | **Check Out Branch**, worktrees, clone, **Share Project**, Viewed tracking, reading the remotes of child repositories, changed files and file contents from the local repository (missing commits are fetched in the background) | Those actions fail with a message to allow git. Viewed compares with the head commit. Child repositories aren't found. Changes come from GitLab's diff API. |
 | `process:glab` | **Follow Job Log (glab)**, **Check Out Merge Request Source (glab)…** | Those actions fail. |
 | `net:setting:server` | The self-hosted server set in **GitLab server**, approved once in Settings. Works everywhere: the GitLab window, the status bar and commands. | Only gitlab.com works, unless `net:ask` is allowed. |
 | `net:ask` | The same server, approved in a dialog the first time a command reaches it. Fallback for when `net:setting:server` is off. | Only gitlab.com works, unless `net:setting:server` is allowed. The GitLab window and the status bar can't show this dialog. |

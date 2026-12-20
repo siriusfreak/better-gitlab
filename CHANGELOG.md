@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.0.4 (2026-12-20)
+
+- **Changes from the local repository.** With `process:git`, the changed files and the contents shown in the diff viewer come from git (`git diff base head`, `git show`), as GitLab compares them (`diff_refs`). Commits the repository lacks are fetched by a git process left running: by id, else the merge request's ref. The plugin keeps answering clicks meanwhile, and GitLab's pages are shown until the fetch is done. Nothing is fetched in full; partial clones never download blobs behind the plugin's back; binary and large files (over 4 MiB) are not read. Without git, the API is used as before.
+- After the opened merge request is read, its changes are prepared from git in the background, so Changes opens at once.
+- **Changes and Files are one tab**, drawn like the IDE's changes tree:
+  - the IDE's file icons;
+  - names coloured by status (added, modified, renamed with the old name, deleted struck through);
+  - +N −M on the same row;
+  - unresolved thread badges;
+  - a viewed checkbox per file;
+  - single-line rows with compact indentation;
+  - folders with one child folded into one row;
+  - tree or flat list;
+  - keyboard: arrows, Enter opens the review diff, Space marks viewed.
+- More colour on the merge request page: tinted status chips, a pipeline status icon, avatar initials on a colour per person, accented code blocks. All from the IDE's theme, light and dark.
+
 ## 1.0.3 (2026-12-20)
 
 - **Navigation no longer waits for background work.** The plugin runs on one thread, so while it waited for GitLab in the background (the list's update, preparing other merge requests), every click waited too. Background reading now runs one GitLab request at a time and only while you are not clicking, typing or scrolling. A click waits for at most the one request already under way.

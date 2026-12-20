@@ -90,7 +90,16 @@ fn text_at(project: &str, path: &str, sha: &str) -> Result<String, Error> {
     if let Some(text) = TEXTS.with(|t| t.borrow().iter().find(|(k, _)| *k == key).map(|(_, v)| v.clone())) {
         return Ok(text);
     }
-    let text = api::Project(project).raw_file(path, sha)?;
+    // The local repository first when the changes came from there (it has both commits).
+    let local = crate::local_diff::root_of(project).and_then(|root| match crate::local_diff::show(&root, sha, path) {
+        Ok(Some(text)) => Some(text),
+        Ok(None) => Some(format!("{path}: binary, or larger than {} MiB; not shown.\n", crate::local_diff::MAX_FILE >> 20)),
+        Err(_) => None,
+    });
+    let text = match local {
+        Some(text) => text,
+        None => api::Project(project).raw_file(path, sha)?,
+    };
     TEXTS.with(|t| {
         let mut texts = t.borrow_mut();
         texts.push_back((key, text.clone()));
@@ -349,6 +358,7 @@ pub(crate) fn unresolved_by_path(discussions: &[Discussion]) -> BTreeMap<String,
 
 /// One row of the changes tree, independent of the host's tree types.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))] // the GitLab Changes tool window (wasm only)
 pub(crate) struct ChangeRow {
     pub key: String,
     pub parent: Option<String>,
@@ -359,6 +369,7 @@ pub(crate) struct ChangeRow {
 }
 
 /// Folders before their files, sorted; each file's detail counts its unresolved threads.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub(crate) fn change_rows(files: &[FileDiff], unresolved: &BTreeMap<String, usize>, flat: bool) -> Vec<ChangeRow> {
     let mut rows: Vec<ChangeRow> = Vec::new();
     let mut folders: BTreeMap<String, ()> = BTreeMap::new();

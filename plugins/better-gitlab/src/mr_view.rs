@@ -246,6 +246,10 @@ impl GitLab {
         let api = api::Project(&repo.path);
         let text = |key: &str| message[key].as_str().unwrap_or("").to_owned();
 
+        if self.handle_changes_page(action, &message, ctx)? {
+            return Ok(true);
+        }
+
         if action == "refresh" {
             self.background.want_details(iid);
             refresh_mr_view(DETAILS);

@@ -6,6 +6,7 @@
 
 mod api;
 mod background;
+mod local_diff;
 mod markdown;
 mod attributes;
 mod branch;
@@ -1058,7 +1059,7 @@ impl GitLab {
             Section::Timeline => self.render_timeline(ctx),
             Section::Changes => self.render_changes(ctx),
             Section::Commits => self.render_commits(ctx),
-            Section::Files => self.render_files(ctx),
+            Section::Files => self.render_changes(ctx),
             Section::Pipelines => self.render_pipelines(ctx),
             Section::Drafts => self.render_local_drafts(ctx),
         }
@@ -1110,7 +1111,7 @@ impl GitLab {
             Section::Overview | Section::Description | Section::Discussion => self.handle_details(event, ctx),
             Section::Changes => self.handle_changes(event, ctx),
             Section::Commits => self.handle_commits(event),
-            Section::Files => self.handle_files(event, ctx),
+            Section::Files => self.handle_changes(event, ctx),
             Section::Pipelines => self.handle_pipelines(event, ctx),
             Section::Timeline => self.handle_timeline(event, ctx),
             Section::Drafts => self.handle_local_drafts(event, ctx),
