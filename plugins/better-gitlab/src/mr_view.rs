@@ -418,8 +418,8 @@ impl GitLab {
             "open-location" => {
                 // The file's reviewable diff, with this thread; the local file when the diff can't open.
                 let thread = text("thread");
-                let path = self.threads.get(&iid).and_then(|t| t.iter().find(|d| d.id == thread)).and_then(|d| d.notes.first()).and_then(|n| n.location()).map(|(p, _)| p.to_owned()).ok_or(Error::Stale)?;
-                if self.open_review_file(ctx, &path).is_ok() {
+                let (path, line) = self.threads.get(&iid).and_then(|t| t.iter().find(|d| d.id == thread)).and_then(|d| d.notes.first()).and_then(|n| n.location()).map(|(p, l)| (p.to_owned(), l)).ok_or(Error::Stale)?;
+                if self.open_review_file_at(ctx, &path, Some(line)).is_ok() {
                     return Ok(true);
                 }
                 let found = self.threads.get(&iid).and_then(|t| t.iter().find(|d| d.id == thread)).and_then(|d| d.notes.first());
@@ -529,7 +529,7 @@ impl GitLab {
             return Ok(());
         };
         let filter = crate::filter();
-        let task = host::begin_task("Updating merge requests", false);
+        let task = (!api::replaying()).then(|| host::begin_task("Updating merge requests", false));
         let newest = self.list.iter().map(|mr| mr.updated_at.clone()).max().unwrap_or_default();
         let query = crate::full_filter_query(filter, &self.me()?);
         let wanted_state = query.split('&').find_map(|p| p.strip_prefix("state=")).unwrap_or("opened").to_owned();

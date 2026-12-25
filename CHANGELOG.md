@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.0 (2026-12-25)
+
+- **Requires OpenIDEA 0.1.63** (plugin API 1.26): one background implementation instead of a second, blocking one for older IDEs. Better GitLab 1.0.6 stays available for 0.1.61–0.1.62.
+- **Clicks never wait for background reads.** The background now starts its GitLab requests on the IDE side (`net.start`), at most four at a time, and keeps answering clicks while they run. A finished request wakes the plugin (a timer event), which shows the result and starts the next. This covers:
+  - the list's update and the prefetch of Details;
+  - the opened merge request's threads, merge request, approvals and pending review, read side by side;
+  - the changed files;
+  - expanded timelines (threads and the three event kinds side by side);
+  - the current branch's merge request for the status bar and the editor's threads.
+
+  Background work no longer waits for the user to stop clicking.
+- **Open in Diff is back on the editor thread card** (up to eight actions with a ⋯ menu, API 1.26).
+- A thread's diff opens scrolled to its line. Opening the same file's diff again (from Discussion, a command or the card) focuses its tab: OpenIDEA 0.1.63 reuses the tab for the same review.
+
 ## 1.0.6 (2026-12-20)
 
 - Default shortcuts. They rank below the IDE's and your own, and you can rebind them in Settings › Keymap:

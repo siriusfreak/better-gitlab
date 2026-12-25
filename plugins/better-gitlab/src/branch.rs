@@ -76,11 +76,11 @@ fn thread_decoration(text: &str, line: u32, d: &Discussion) -> ActionableDecorat
         markdown_hover: Some(hover),
         colors: None,
         actions: vec![
-            // At most four actions per card: Open in Diff stays on the Discussion page and as a command.
             CardAction { icon: Some("review-comment".into()), label: "Reply…".into(), tooltip: Some("Done, Fixed, Won't fix, or your own text".into()), command: "reply-thread".into(), argument: Some(id.clone()) },
             CardAction { icon: Some("check".into()), label: "Reply & Resolve…".into(), tooltip: None, command: "reply-resolve-thread".into(), argument: Some(id.clone()) },
-            CardAction { icon: Some("check".into()), label: "Resolve".into(), tooltip: None, command: "resolve-thread".into(), argument: Some(id) },
+            CardAction { icon: Some("check".into()), label: "Resolve".into(), tooltip: None, command: "resolve-thread".into(), argument: Some(id.clone()) },
             CardAction { icon: None, label: "Next Unresolved".into(), tooltip: None, command: "next-unresolved-thread".into(), argument: None },
+            CardAction { icon: Some("diff".into()), label: "Open in Diff".into(), tooltip: Some("The thread in the diff viewer".into()), command: "open-thread-diff".into(), argument: Some(id) },
         ],
     }
 }
@@ -655,21 +655,22 @@ impl GitLab {
         crate::safe::discussion_id(id)?;
         let from_branch = self.branch.as_ref().and_then(|b| {
             let mr = b.mr.as_ref()?;
-            let path = b.threads.iter().find(|d| d.id == id)?.notes.first()?.location()?.0.to_owned();
-            Some((mr.iid, path))
+            let (path, line) = b.threads.iter().find(|d| d.id == id)?.notes.first()?.location()?;
+            Some((mr.iid, path.to_owned(), line))
         });
-        if let Some((iid, path)) = from_branch {
+        if let Some((iid, path, line)) = from_branch {
             // The branch's merge request becomes the selected one, as Show Current Branch's Merge Request does.
             let repo = crate::gitlab_project(ctx)?;
             if Self::selected() != Some(iid) {
                 self.select_merge_request(iid)?;
             }
             openidea_plugin::host::storage::set(crate::SELECTED_SCOPE_KEY, &crate::selection_scope(&repo))?;
-            return self.open_review_file(ctx, &path);
+            return self.open_review_file_at(ctx, &path, Some(line));
         }
         let iid = Self::selected().ok_or("Select a merge request in the GitLab window first.")?;
-        let path = self.threads.get(&iid).and_then(|t| t.iter().find(|d| d.id == id)).and_then(|d| d.notes.first()).and_then(|n| n.location()).map(|(p, _)| p.to_owned());
-        self.open_review_file(ctx, &path.ok_or("This thread is not on a file of the merge request.")?)
+        let at = self.threads.get(&iid).and_then(|t| t.iter().find(|d| d.id == id)).and_then(|d| d.notes.first()).and_then(|n| n.location()).map(|(p, l)| (p.to_owned(), l));
+        let (path, line) = at.ok_or("This thread is not on a file of the merge request.")?;
+        self.open_review_file_at(ctx, &path, Some(line))
     }
 
     /// Resolves the thread `id` of the current branch's merge request (the editor's hover card).

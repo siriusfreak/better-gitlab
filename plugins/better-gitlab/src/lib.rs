@@ -1700,6 +1700,10 @@ impl Plugin for GitLab {
     }
 
     fn handle_events(&mut self, events: &[Event], ctx: &Invocation) {
+        // A background request finished: take it and start what is next.
+        if events.iter().any(|e| matches!(e, Event::Timer(id) if id == background::TIMER)) {
+            self.background_step(ctx);
+        }
         let _timing = timing::begin(&format!("events {}", event_kinds(events)));
         // Comments, replies and resolutions from a review diff this plugin opened.
         for event in events {
@@ -1735,25 +1739,23 @@ impl Plugin for GitLab {
 
         // Opening and saving files changes neither the branch nor its merge request: they only
         // look it up when it was never looked up or is due again, never on every file.
+        // Looked up in the background: the requests run on the host while events and clicks go on.
         if self.branch_lookup_due(repository_changed) {
             self.branch_attempt = Some(branch::now_secs());
-            match self.update_branch(ctx, false) {
-                Ok(()) => self.branch_error = None,
-                Err(e) => {
-                    let message = e.to_string();
-                    // The same failure (no approved host, no network) is logged once, not on every event.
-                    if self.branch_error.as_deref() != Some(message.as_str()) {
-                        host::log(LogLevel::Warn, &format!("merge request of the current branch: {message}"));
-                    }
-                    self.branch_error = Some(message);
-                }
-            }
+            self.background.want_branch(false);
+        }
+        if self.background.has_work() {
+            self.background_step(ctx);
         }
 
         for event in events {
             if let Event::FileOpened(path) = event {
                 self.publish_review(path);
                 self.decorate_threads(path, ctx.project().as_ref());
+                // Decorated again once the branch lookup running in the background is done.
+                if self.background.branch_pending() {
+                    self.background.opened.insert(path.clone());
+                }
             }
         }
     }
@@ -2720,20 +2722,6 @@ fn background_poll(event: &ViewEvent) -> Option<Option<String>> {
     }
 }
 
-/// A request of the page that the user made (not a render or a background poll).
-fn is_user_request(event: &ViewEvent) -> bool {
-    let ViewEvent::Message(raw) = event else { return true };
-    let Ok(message) = serde_json::from_str::<serde_json::Value>(raw) else { return false };
-    if message["channel"] != "ui-kit" {
-        return false;
-    }
-    match message["op"].as_str().unwrap_or("") {
-        "event" | "command" | "select-view" | "item-button" => true,
-        "opaque-message" => message["message"].as_str().is_some_and(|m| !m.contains("\"_backgroundPoll\"")),
-        _ => false,
-    }
-}
-
 /// A short, private name: only letters, digits and `-:_`, as the page and plugin keys use them.
 fn plain(text: &str) -> String {
     text.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | ':' | '_')).take(40).collect()
@@ -2813,10 +2801,13 @@ impl Views for GitLab {
                 let message = e.to_string();
                 with_share_offer(View::message(&message).button(Button::new("refresh", "Refresh").icon("refresh")), &message)
             });
-            // While background reading has work, the page asks for it one step at a time.
+            // While background reading has work, its requests start now and the page asks for steps.
+            if matches!(view, LIST | DETAILS) && self.background.has_work() {
+                self.background_step(ctx);
+            }
             if matches!(view, LIST | DETAILS) && self.background.has_work() {
                 let body = std::mem::replace(&mut rendered.body, Body::Message(String::new()));
-                rendered.body = ui_kit::web::with_quiet_background_poll(body, background::TICK_MS, self.background.quiet_ms(), serde_json::json!({"gl": background::TICK}));
+                rendered.body = ui_kit::web::with_background_poll(body, background::TICK_MS, serde_json::json!({"gl": background::TICK}));
             }
             Ok(rendered)
         })().map(ui_kit::actions::available)
@@ -2824,9 +2815,6 @@ impl Views for GitLab {
 
     fn handle(&mut self, view: &str, event: ViewEvent, ctx: &Invocation) -> Result<(), Error> {
         let _timing = timed_event(view, &event);
-        if is_user_request(&event) {
-            self.background.user_acted();
-        }
         let _interactive = api::Interactive::start();
         self.ensure_account()?;
         if self.handle_content_action(view, &event, ctx)? {

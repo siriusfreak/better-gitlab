@@ -4,7 +4,7 @@ GitLab merge request review for [OpenIDEA](https://github.com/l0ng-ai/openidea):
 
 ![The merge request page](docs/screenshots/details-discussion-dark.png)
 
-- **Install:** Settings › Plugins › Marketplace › **Better GitLab** (OpenIDEA 0.1.61 or newer), or download the `.oiplugin` from [Releases](https://github.com/siriusfreak/better-gitlab/releases) and use *Install Plugin from Package File…*.
+- **Install:** Settings › Plugins › Marketplace › **Better GitLab** (OpenIDEA 0.1.63 or newer), or download the `.oiplugin` from [Releases](https://github.com/siriusfreak/better-gitlab/releases) and use *Install Plugin from Package File…*.
 - **Documentation:** [plugins/better-gitlab/README.md](plugins/better-gitlab/README.md) — quick start, features, commands, settings, permissions, troubleshooting.
 - **What it offers compared with other plugins:** [docs/feature-matrix.md](docs/feature-matrix.md).
 - **Changes:** [CHANGELOG.md](CHANGELOG.md).

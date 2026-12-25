@@ -300,14 +300,24 @@ fn hunk_counts(header: &str) -> Option<(u32, u32, u32, u32)> {
 }
 
 /// Opens `file` of `mr` as a reviewable diff with its threads.
+/// Opens `file` as a review diff. The host reuses the tab of the same review (same key and path),
+/// so opening it again focuses it. `line` (1-based, new side) scrolls to a thread.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))] // the GitLab Changes tool window
 pub(crate) fn open(project: &str, mr: &MergeRequest, file: &FileDiff, discussions: &[Discussion], drafts: &[DraftNote]) -> Result<(), Error> {
+    open_at(project, mr, file, discussions, drafts, None)
+}
+
+pub(crate) fn open_at(project: &str, mr: &MergeRequest, file: &FileDiff, discussions: &[Discussion], drafts: &[DraftNote], line: Option<u32>) -> Result<(), Error> {
     let diff = file_texts(project, mr, file)?;
     // The host limits a review diff's path to 256 UTF-16 units: longer ones open read-only.
     if file.new_path.encode_utf16().count() > 250 {
         return host::open_file_diff(&diff, Some(&file.new_path));
     }
     let review = diff_review(mr, discussions, drafts, file);
-    host::open_review_diff(&diff, &review_key(mr, file), &file.new_path, &review)
+    match line {
+        Some(line) => host::open_review_diff_at(&diff, &review_key(mr, file), &file.new_path, &review, line.saturating_sub(1), ReviewSide::Right),
+        None => host::open_review_diff(&diff, &review_key(mr, file), &file.new_path, &review),
+    }
 }
 
 /// Writes a comment, reply or resolution from a review diff to GitLab and returns the diff's threads

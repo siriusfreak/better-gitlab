@@ -597,6 +597,11 @@ impl GitLab {
 
     /// Opens `path` of the selected merge request as a reviewable diff.
     pub(crate) fn open_review_file(&mut self, ctx: &openidea_plugin::Invocation, path: &str) -> Result<(), Error> {
+        self.open_review_file_at(ctx, path, None)
+    }
+
+    /// [`open_review_file`](Self::open_review_file) scrolled to `line` (1-based, new side).
+    pub(crate) fn open_review_file_at(&mut self, ctx: &openidea_plugin::Invocation, path: &str, line: Option<u32>) -> Result<(), Error> {
         let repo = gitlab_project(ctx)?;
         let iid = self.checked_selection(&repo, ctx)?;
         let _task = host::begin_task(&format!("Opening {path}"), false);
@@ -623,7 +628,7 @@ impl GitLab {
                 .ok_or("This file is not part of the merge request.")?,
         };
         let threads = self.threads.get(&iid).cloned().unwrap_or_default();
-        crate::review_diff::open(&repo.path, &details.mr, &file, &threads, &details.drafts)
+        crate::review_diff::open_at(&repo.path, &details.mr, &file, &threads, &details.drafts, line)
     }
 
     pub(crate) fn render_changes(&mut self, ctx: &openidea_plugin::Invocation) -> Result<View, Error> {

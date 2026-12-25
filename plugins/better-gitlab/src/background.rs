@@ -1,27 +1,28 @@
-//! Reading from GitLab in the background, one request per step.
+//! Reading from GitLab in the background without holding up the user.
 //!
-//! The plugin runs on one thread: while it waits for GitLab, every click of the user waits too.
-//! So background work (the list's update, Details shown from the cache or from the list, the
-//! changed files, an expanded merge request's timeline, preparing Details of other merge
-//! requests) never runs inside a user's action. The page asks for one step at a time (a
-//! background poll with the `tick` message) only while the user is not clicking or typing, and
-//! each step makes at most one GitLab request, so a click waits at most for that one request.
+//! The plugin runs on one thread. Background requests (the list's update, Details shown from
+//! the cache or the list, the changed files, an expanded merge request's timeline, preparing
+//! other merge requests, the current branch's merge request) are started with `host::start_fetch`
+//! (API 1.26): the host runs them while the plugin keeps answering clicks, at most
+//! [`MAX_IN_FLIGHT`] at a time. A finished request fires the [`TIMER`] event, and the page's
+//! background poll asks for a step too; a step only looks at what has arrived and starts what is
+//! next, so it never waits for the network.
 
 use crate::api::{self, Approvals, Discussion, DraftNote, FileDiff, MergeRequest, TimelineEvent};
 use crate::{DETAILS, EVENTS_KEY, GitLab, LIST, cache, gitlab_project, local_diff, preference, refresh_mr_view, review_diff};
 use openidea_plugin::{Error, Invocation, LogLevel, host};
-use std::collections::VecDeque;
+use serde_json::Value;
+use std::collections::{BTreeMap, VecDeque};
 use std::time::{Duration, Instant};
 
 /// The message of the page's background poll.
 pub(crate) const TICK: &str = "tick";
-/// How often the page asks for the next step while there is work.
-pub(crate) const TICK_MS: u32 = 150;
-/// No background request starts this soon after the user's last action: shorter for what the
-/// user is waiting to see (the opened merge request, its files, an expanded timeline), longer for
-/// work nobody waits for yet (the list's update, preparing other merge requests).
-pub(crate) const URGENT_QUIET_MS: u32 = 500;
-pub(crate) const IDLE_QUIET_MS: u32 = 2500;
+/// How often the page asks for a step while there is work (completions also wake the plugin).
+pub(crate) const TICK_MS: u32 = 250;
+/// Requests in flight at most: under the host's eight, leaving room for the user's own.
+pub(crate) const MAX_IN_FLIGHT: usize = 4;
+/// The timer the host fires when a background request finishes.
+pub(crate) const TIMER: &str = "gitlab-background";
 /// After a failed request the background waits this long before the next one.
 const AFTER_FAILURE: Duration = Duration::from_secs(15);
 
@@ -35,6 +36,7 @@ struct Partial {
     approvals: Option<Approvals>,
     drafts: Option<Vec<DraftNote>>,
     discussions: Option<Vec<Discussion>>,
+    pages: Vec<Value>,
 }
 
 struct ChangesLoad {
@@ -61,36 +63,39 @@ const FETCH_LIMIT: Duration = Duration::from_secs(120);
 
 struct TimelineLoad {
     iid: u64,
-    events: Vec<TimelineEvent>,
-    kind: usize,
+    pages: Vec<Value>,
+    events: BTreeMap<&'static str, Vec<TimelineEvent>>,
+}
+
+/// A request started on the host, by what it is for.
+struct Flight {
+    pending: host::PendingResponse,
+    started: Instant,
 }
 
 #[derive(Default)]
 pub(crate) struct Background {
+    /// Requests in flight, by URL.
+    flights: BTreeMap<String, Flight>,
+    /// Finished requests not taken yet, by URL, and when they arrived (ones nobody takes go after a minute).
+    arrived: BTreeMap<String, (Result<Value, Error>, Instant)>,
+    /// Responses of replayed work (the list's update, the branch lookup), by job and URL.
+    replays: BTreeMap<&'static str, BTreeMap<String, Value>>,
+    /// The current branch's merge request is looked up again (`true`: even when fresh).
+    branch_due: Option<bool>,
+    /// Files opened while it is: their threads are shown once it is done.
+    pub(crate) opened: std::collections::BTreeSet<String>,
     details: Option<Partial>,
     prefetch: VecDeque<u64>,
     list_due: bool,
     changes: Option<ChangesLoad>,
     timelines: VecDeque<TimelineLoad>,
-    last_user: Option<Instant>,
     failed_at: Option<Instant>,
     /// A fetch left to finish after GitLab's API was faster: (job, repository root, project).
     finishing: Option<(local_diff::Job, String, String)>,
 }
 
 impl Background {
-    /// The user clicked or typed: background requests wait.
-    pub(crate) fn user_acted(&mut self) {
-        self.last_user = Some(Instant::now());
-    }
-
-    /// Work the user is waiting to see.
-    pub(crate) fn urgent(&self) -> bool {
-        self.details.as_ref().is_some_and(|p| p.selected && p.discussions.is_none())
-            || self.changes.as_ref().is_some_and(|c| !c.ahead)
-            || self.timelines.front().is_some_and(|t| t.kind == 0 && t.events.is_empty())
-    }
-
     /// What the Changes section says while its files are on their way.
     pub(crate) fn changes_activity(&self, iid: u64) -> Option<&'static str> {
         let load = self.changes.as_ref().filter(|c| c.mr.iid == iid)?;
@@ -105,14 +110,70 @@ impl Background {
         self.changes.as_ref().filter(|c| c.mr.iid == iid && !c.files.is_empty()).map(|c| c.files.as_slice())
     }
 
-    /// How long the page waits after the user's last input before asking for a step.
-    pub(crate) fn quiet_ms(&self) -> u32 {
-        if self.urgent() { URGENT_QUIET_MS } else { IDLE_QUIET_MS }
+    pub(crate) fn has_work(&self) -> bool {
+        self.details.is_some()
+            || !self.prefetch.is_empty()
+            || self.list_due
+            || self.changes.is_some()
+            || !self.timelines.is_empty()
+            || self.finishing.is_some()
+            || self.branch_due.is_some()
+            || !self.flights.is_empty()
     }
 
-    pub(crate) fn has_work(&self) -> bool {
-        self.details.is_some() || !self.prefetch.is_empty() || self.list_due || self.changes.is_some() || !self.timelines.is_empty() || self.finishing.is_some()
+    pub(crate) fn branch_pending(&self) -> bool {
+        self.branch_due.is_some()
     }
+
+    /// The GitLab Changes window and the editor look up the branch's merge request through this.
+    pub(crate) fn want_branch(&mut self, force: bool) {
+        self.branch_due = Some(self.branch_due.unwrap_or(false) || force);
+    }
+
+    /// Takes the requests that have finished (never waits).
+    fn collect(&mut self) {
+        let done: Vec<String> = self.flights.iter().filter_map(|(url, f)| f.pending.poll().map(|r| (url.clone(), r))).map(|(url, r)| {
+            let flight = &self.flights[&url];
+            crate::timing::request(flight.started, r.as_ref().map_or(0, |r| r.body.len()));
+            self.arrived.insert(url.clone(), (r.and_then(api::answer), Instant::now()));
+            url
+        }).collect();
+        for url in done {
+            self.flights.remove(&url);
+        }
+        self.arrived.retain(|_, (_, at)| at.elapsed() < Duration::from_secs(60));
+    }
+
+    /// The response of `url` once it has arrived (taken), else `None`: started now when there is room.
+    fn get(&mut self, url: &str) -> Result<Option<Value>, Error> {
+        if let Some((result, _)) = self.arrived.remove(url) {
+            return result.map(Some);
+        }
+        if !self.flights.contains_key(url) && self.flights.len() < MAX_IN_FLIGHT {
+            let pending = api::start_get(url, TIMER)?;
+            self.flights.insert(url.to_owned(), Flight { pending, started: Instant::now() });
+        }
+        Ok(None)
+    }
+
+    /// Every page of `path` (`per_page` each, a short page is the last) once all have arrived:
+    /// the items and whether there were more than `max_pages`.
+    fn get_pages(&mut self, path: &str, per_page: usize, max_pages: usize, pages: &mut Vec<Value>) -> Result<Option<(Vec<Value>, bool)>, Error> {
+        loop {
+            let page = pages.len() + 1;
+            let Some(value) = self.get(&api::api_url(&api::page_path(path, per_page, page)))? else { return Ok(None) };
+            let full = value.as_array().is_some_and(|items| items.len() >= per_page);
+            pages.push(value);
+            if !full || page >= max_pages {
+                let items = pages.drain(..).flat_map(|v| match v {
+                    Value::Array(items) => items,
+                    _ => Vec::new(),
+                }).collect();
+                return Ok(Some((items, full)));
+            }
+        }
+    }
+
 
     /// Reads Details of the selected `iid` again; it is shown from the cache or the list meanwhile.
     pub(crate) fn want_details(&mut self, iid: u64) {
@@ -123,7 +184,7 @@ impl Background {
                     self.prefetch.push_front(old.iid);
                 }
                 self.prefetch.retain(|i| *i != iid);
-                self.details = Some(Partial { iid, selected: true, mr: None, approvals: None, drafts: None, discussions: None });
+                self.details = Some(Partial { iid, selected: true, mr: None, approvals: None, drafts: None, discussions: None, pages: Vec::new() });
             }
         }
     }
@@ -160,7 +221,7 @@ impl Background {
     /// Reads the threads and events of the expanded `iid`.
     pub(crate) fn want_timeline(&mut self, iid: u64) {
         if !self.timelines.iter().any(|t| t.iid == iid) {
-            self.timelines.push_back(TimelineLoad { iid, events: Vec::new(), kind: 0 });
+            self.timelines.push_back(TimelineLoad { iid, pages: Vec::new(), events: BTreeMap::new() });
         }
     }
 
@@ -168,38 +229,75 @@ impl Background {
         self.timelines.iter().any(|t| t.iid == iid)
     }
 
-    /// As if the user had been idle for a while (tests).
+    #[cfg(test)]
+    pub(crate) fn debug(&self) -> String {
+        format!("details={:?} prefetch={:?} list={} changes={} timelines={} branch={:?} arrived={:?} replays={:?}", self.details.as_ref().map(|p| p.iid), self.prefetch, self.list_due, self.changes.is_some(), self.timelines.len(), self.branch_due, self.arrived.keys().collect::<Vec<_>>(), self.replays.keys().collect::<Vec<_>>())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn flights_empty(&self) -> bool {
+        self.flights.is_empty()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn flight_count(&self) -> usize {
+        self.flights.len()
+    }
+
+    /// As if a failure had been a while ago (tests).
     #[cfg(test)]
     pub(crate) fn quiet(&mut self) {
-        self.last_user = None;
         self.failed_at = None;
     }
 
-    /// Forgets all work (another repository, account or filter).
+    /// Forgets all work (another repository, account or filter); requests in flight are dropped,
+    /// which cancels them.
     pub(crate) fn clear(&mut self) {
-        let last_user = self.last_user;
-        *self = Self { last_user, ..Self::default() };
+        *self = Self::default();
     }
 }
 
 impl GitLab {
-    /// One background step, asked for by the page's poll. Never fails the page: a failed request
-    /// is logged and the work paused for a while.
+    /// Runs `work` against the responses it read before; the reads it still needs are started.
+    /// `Some` once it ran to the end.
+    fn replay<T>(&mut self, job: &'static str, mut work: impl FnMut(&mut GitLab) -> Result<T, Error>) -> Result<Option<T>, Error> {
+        let mut ready = self.background.replays.remove(job).unwrap_or_default();
+        // Again while every read it is missing has arrived already (a paged list, one page per run).
+        for _ in 0..32 {
+            let (result, missing, back) = api::replay(ready, || work(self));
+            ready = back;
+            if missing.is_empty() {
+                return result.map(Some);
+            }
+            let mut waiting = false;
+            for url in missing {
+                match self.background.get(&url)? {
+                    Some(value) => {
+                        ready.insert(url, value);
+                    }
+                    None => waiting = true,
+                }
+            }
+            if waiting {
+                break;
+            }
+        }
+        self.background.replays.insert(job, ready);
+        Ok(None)
+    }
+
+    /// One background step: takes what has arrived and starts what is next. Never waits for
+    /// GitLab and never fails the caller: a failed request is logged and the work paused a while.
     pub(crate) fn background_step(&mut self, ctx: &Invocation) {
-        let background = &self.background;
-        let quiet = Duration::from_millis(u64::from(background.quiet_ms()));
-        if background.last_user.is_some_and(|at| at.elapsed() < quiet) || background.failed_at.is_some_and(|at| at.elapsed() < AFTER_FAILURE) {
+        if self.background.failed_at.is_some_and(|at| at.elapsed() < AFTER_FAILURE) {
             return;
         }
         let had_work = self.background.has_work();
+        self.background.collect();
         if let Err(error) = self.step(ctx) {
             host::log(LogLevel::Warn, &format!("Better GitLab background update: {error}"));
+            self.background.clear();
             self.background.failed_at = Some(Instant::now());
-            // The part that failed is dropped; what the user opens later asks again.
-            self.background.details = None;
-            self.background.changes = None;
-            self.background.timelines.clear();
-            self.background.list_due = false;
             refresh_mr_view(LIST);
             refresh_mr_view(DETAILS);
         }
@@ -213,9 +311,8 @@ impl GitLab {
     fn step(&mut self, ctx: &Invocation) -> Result<(), Error> {
         let repo = gitlab_project(ctx)?;
         let project = repo.path.clone();
-        let api = api::Project(&project);
 
-        // 0. A fetch finishing on its own (no request; just look whether it ended).
+        // A fetch finishing on its own (no request; just look whether it ended).
         if let Some((job, root, project)) = self.background.finishing.as_mut()
             && let Some(result) = job.poll()
         {
@@ -224,72 +321,51 @@ impl GitLab {
             }
             self.background.finishing = None;
         }
-        // 1. What the user is looking at: the selected merge request's threads.
-        if let Some(iid) = self.background.details.as_ref().filter(|p| p.selected && p.discussions.is_none()).map(|p| p.iid) {
-            return self.details_step(&project, iid);
-        }
-        // 2. The changed files of the Changes section: from the local repository when it can, else GitLab.
-        // While a fetch runs, the other work goes on (its process does not hold the plugin).
-        if self.background.changes.as_ref().is_some_and(|c| !matches!(c.local, Local::Failed)) && self.local_changes_step(&repo)? {
-            return Ok(());
-        }
-        // GitLab's pages meanwhile for a user who waits; whichever ends first is shown.
-        if let Some(load) = self.background.changes.as_mut().filter(|c| matches!(c.local, Local::Failed) || (matches!(c.local, Local::Fetching { .. }) && !c.ahead)) {
-            let (files, more) = api::Project(&load.project).diffs_page(load.mr.iid, load.page)?;
-            load.files.extend(files);
-            load.page += 1;
-            if more {
-                // The tree grows page by page.
-                refresh_mr_view(DETAILS);
-            } else {
-                let load = self.background.changes.take().expect("checked above");
-                if Self::selected() == Some(load.mr.iid) {
-                    self.diffs = Some((load.mr.iid, load.files.clone()));
-                }
-                // A fetch still running finishes on its own: the next reads come from git.
-                if let Local::Fetching { job, root, .. } = load.local {
-                    self.background.finishing = Some((job, root, load.project.clone()));
-                }
-                review_diff::store_changes(&load.project, &load.mr, load.files);
-                refresh_mr_view(DETAILS);
-            }
-            return Ok(());
-        }
-        // 3. An expanded merge request's threads, then its events.
-        if let Some(load) = self.background.timelines.front_mut() {
-            let iid = load.iid;
-            if let std::collections::btree_map::Entry::Vacant(entry) = self.threads.entry(iid) {
-                entry.insert(api.discussions(iid)?);
-                refresh_mr_view(LIST);
-                return Ok(());
-            }
-            if preference(EVENTS_KEY, true) && !self.events.contains_key(&iid) && load.kind < api::EVENT_KINDS.len() {
-                let kind = api::EVENT_KINDS[load.kind];
-                load.events.extend(api.events_of(iid, kind)?);
-                load.kind += 1;
-                if load.kind < api::EVENT_KINDS.len() {
-                    return Ok(());
-                }
-                let mut events = std::mem::take(&mut load.events);
-                events.sort_by(|a, b| a.created_at.cmp(&b.created_at));
-                self.events.insert(iid, events);
-            }
-            self.background.timelines.pop_front();
-            refresh_mr_view(LIST);
-            return Ok(());
-        }
-        // 4. The rest of the selected merge request's Details (approvals, merge state, your review).
+        // In order of what the user waits for; each part starts its requests while there is room.
+        // 1. The selected merge request's Details, threads first.
         if let Some(iid) = self.background.details.as_ref().filter(|p| p.selected).map(|p| p.iid) {
-            return self.details_step(&project, iid);
+            self.details_step(&project, iid)?;
+        }
+        // 2. The changed files: from the local repository when it can, else GitLab (both meanwhile
+        // for a user who waits; whichever ends first is shown).
+        if self.background.changes.as_ref().is_some_and(|c| !matches!(c.local, Local::Failed)) {
+            self.local_changes_step(&repo)?;
+        }
+        self.api_changes_step()?;
+        // 3. Expanded merge requests' threads and events.
+        self.timeline_step(&project)?;
+        // 4. The current branch's merge request (status bar, threads in the editor).
+        if let Some(force) = self.background.branch_due {
+            // The lookup is the editor's usual code, its reads answered by the background.
+            match self.replay("branch", |this| this.update_branch(ctx, force)) {
+                Ok(None) => {}
+                Ok(Some(())) => {
+                    self.background.branch_due = None;
+                    self.branch_error = None;
+                    for path in std::mem::take(&mut self.background.opened) {
+                        self.publish_review(&path);
+                        self.decorate_threads(&path, ctx.project().as_ref());
+                    }
+                }
+                Err(e) => {
+                    self.background.branch_due = None;
+                    self.background.opened.clear();
+                    self.background.replays.remove("branch");
+                    let message = e.to_string();
+                    // The same failure (no approved host, no network) is logged once, not on every event.
+                    if self.branch_error.as_deref() != Some(message.as_str()) {
+                        host::log(LogLevel::Warn, &format!("merge request of the current branch: {message}"));
+                    }
+                    self.branch_error = Some(message);
+                }
+            }
         }
         // 5. What changed in the list since it was read.
-        if self.background.list_due {
-            self.background.list_due = false;
-            self.refresh_list_in_background(ctx)?;
-            let branch = self.branch.as_ref().and_then(|b| b.mr.as_ref()).map(|mr| mr.iid);
-            let first: Vec<u64> = branch.into_iter().chain(self.list.iter().take(crate::mr_view::PREFETCH).map(|mr| mr.iid)).collect();
-            self.background.want_prefetch(first);
-            return Ok(());
+        if self.background.list_due && self.replay("list", |this| this.refresh_list_in_background(ctx))?.is_some() {
+                self.background.list_due = false;
+                let branch = self.branch.as_ref().and_then(|b| b.mr.as_ref()).map(|mr| mr.iid);
+                let first: Vec<u64> = branch.into_iter().chain(self.list.iter().take(crate::mr_view::PREFETCH).map(|mr| mr.iid)).collect();
+                self.background.want_prefetch(first);
         }
         // 6. Details of other merge requests, prepared in the cache.
         if self.background.details.is_none() {
@@ -299,13 +375,96 @@ impl GitLab {
                         && self.list.iter().find(|mr| mr.iid == iid).is_none_or(|mr| mr.updated_at == s.mr.updated_at)
                 });
                 if !fresh {
-                    self.background.details = Some(Partial { iid, selected: false, mr: None, approvals: None, drafts: None, discussions: None });
+                    self.background.details = Some(Partial { iid, selected: false, mr: None, approvals: None, drafts: None, discussions: None, pages: Vec::new() });
                     break;
                 }
             }
         }
-        if let Some(iid) = self.background.details.as_ref().map(|p| p.iid) {
-            return self.details_step(&project, iid);
+        if let Some(iid) = self.background.details.as_ref().filter(|p| !p.selected).map(|p| p.iid) {
+            self.details_step(&project, iid)?;
+        }
+        Ok(())
+    }
+
+    /// GitLab's pages of the changed files, shown as they arrive.
+    fn api_changes_step(&mut self) -> Result<(), Error> {
+        let Some(load) = self.background.changes.as_ref().filter(|c| matches!(c.local, Local::Failed) || (matches!(c.local, Local::Fetching { .. }) && !c.ahead)) else {
+            return Ok(());
+        };
+        let url = api::api_url(&api::page_path(&api::mr_path(&load.project, load.mr.iid, "/diffs"), api::DIFFS_PER_PAGE, load.page));
+        let Some(value) = self.background.get(&url)? else { return Ok(()) };
+        let files: Vec<FileDiff> = api::parse_value(value)?;
+        let load = self.background.changes.as_mut().expect("checked above");
+        let more = files.len() >= api::DIFFS_PER_PAGE && load.page < api::MAX_PAGES;
+        load.files.extend(files);
+        load.page += 1;
+        if more {
+            // The tree grows page by page.
+            refresh_mr_view(DETAILS);
+            return self.api_changes_step();
+        }
+        let load = self.background.changes.take().expect("checked above");
+        if Self::selected() == Some(load.mr.iid) {
+            self.diffs = Some((load.mr.iid, load.files.clone()));
+        }
+        // A fetch still running finishes on its own: the next reads come from git.
+        if let Local::Fetching { job, root, .. } = load.local {
+            self.background.finishing = Some((job, root, load.project.clone()));
+        }
+        review_diff::store_changes(&load.project, &load.mr, load.files);
+        refresh_mr_view(DETAILS);
+        Ok(())
+    }
+
+    /// The threads, then the events of the expanded merge requests; their requests run side by side.
+    fn timeline_step(&mut self, project: &str) -> Result<(), Error> {
+        let mut index = 0;
+        while index < self.background.timelines.len() {
+            let iid = self.background.timelines[index].iid;
+            let mut done = true;
+            if !self.threads.contains_key(&iid) {
+                let mut pages = std::mem::take(&mut self.background.timelines[index].pages);
+                let path = api::mr_path(project, iid, "/discussions");
+                match self.background.get_pages(&path, 100, api::MAX_PAGES, &mut pages)? {
+                    Some((items, _)) => {
+                        let mut threads: Vec<Discussion> = api::parse_value(Value::Array(items))?;
+                        threads.retain(|d| !d.notes.is_empty());
+                        self.threads.insert(iid, threads);
+                        refresh_mr_view(LIST);
+                    }
+                    None => {
+                        self.background.timelines[index].pages = pages;
+                        done = false;
+                    }
+                }
+            }
+            if preference(EVENTS_KEY, true) && !self.events.contains_key(&iid) {
+                for kind in api::EVENT_KINDS {
+                    if self.background.timelines[index].events.contains_key(kind) {
+                        continue;
+                    }
+                    let url = api::api_url(&api::mr_path(project, iid, &format!("/resource_{kind}_events?per_page=100")));
+                    match self.background.get(&url)? {
+                        Some(value) => {
+                            let list: Vec<Value> = api::parse_value(value)?;
+                            let events = list.iter().map(|e| api::timeline_event(kind, e)).collect();
+                            self.background.timelines[index].events.insert(kind, events);
+                        }
+                        None => done = false,
+                    }
+                }
+                if done {
+                    let mut events: Vec<TimelineEvent> = std::mem::take(&mut self.background.timelines[index].events).into_values().flatten().collect();
+                    events.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+                    self.events.insert(iid, events);
+                }
+            }
+            if done {
+                self.background.timelines.remove(index);
+                refresh_mr_view(LIST);
+            } else {
+                index += 1;
+            }
         }
         Ok(())
     }
@@ -316,7 +475,10 @@ impl GitLab {
         let load = self.background.changes.as_mut().expect("the caller checked");
         // A merge request shown from the list doesn't say which commits it compares yet.
         if load.mr.diff_refs.is_none() {
-            let mr = api::Project(&load.project).merge_request(load.mr.iid)?;
+            let url = api::api_url(&api::mr_path(&load.project, load.mr.iid, ""));
+            let Some(value) = self.background.get(&url)? else { return Ok(true) };
+            let mr: MergeRequest = api::parse_value(value)?;
+            let load = self.background.changes.as_mut().expect("still there");
             if let Some(details) = self.details.as_mut().filter(|d| d.mr.iid == mr.iid) {
                 details.mr = mr.clone();
             }
@@ -399,38 +561,54 @@ impl GitLab {
         Ok(true)
     }
 
-    /// The next piece of Details of `iid`: the merge request, approvals, pending review, threads.
+    /// Details of `iid`: the threads, the merge request, approvals and your pending review, read
+    /// side by side; shown (and cached) once all are in.
     fn details_step(&mut self, project: &str, iid: u64) -> Result<(), Error> {
-        let api = api::Project(project);
+        let path = |rest: &str| api::mr_path(project, iid, rest);
         let partial = self.background.details.as_mut().expect("the caller checked");
+        let selected = partial.selected;
         // The threads first: what the opened merge request's page waits for most.
         if partial.discussions.is_none() {
-            let discussions = api.discussions(iid)?;
-            if partial.selected && Self::selected() == Some(iid) {
-                self.threads.insert(iid, discussions.clone());
-                refresh_mr_view(DETAILS);
+            let mut pages = std::mem::take(&mut partial.pages);
+            let result = self.background.get_pages(&path("/discussions"), 100, api::MAX_PAGES, &mut pages);
+            let partial = self.background.details.as_mut().expect("still there");
+            partial.pages = pages;
+            if let Some((items, _)) = result? {
+                let mut discussions: Vec<Discussion> = api::parse_value(Value::Array(items))?;
+                discussions.retain(|d| !d.notes.is_empty());
+                if selected && Self::selected() == Some(iid) {
+                    self.threads.insert(iid, discussions.clone());
+                    refresh_mr_view(DETAILS);
+                }
+                self.background.details.as_mut().expect("still there").discussions = Some(discussions);
             }
-            self.background.details.as_mut().expect("still there").discussions = Some(discussions);
-            return Ok(());
         }
-        if partial.mr.is_none() {
-            partial.mr = Some(api.merge_request(iid)?);
-            return Ok(());
+        if self.background.details.as_ref().is_some_and(|p| p.mr.is_none())
+            && let Some(value) = self.background.get(&api::api_url(&path("")))?
+        {
+            self.background.details.as_mut().expect("still there").mr = Some(api::parse_value(value)?);
         }
-        if partial.approvals.is_none() {
-            partial.approvals = Some(api.approvals(iid)?);
-            return Ok(());
+        if self.background.details.as_ref().is_some_and(|p| p.approvals.is_none())
+            && let Some(value) = self.background.get(&api::api_url(&path("/approvals")))?
+        {
+            self.background.details.as_mut().expect("still there").approvals = Some(api::parse_value(value)?);
         }
-        if partial.drafts.is_none() {
-            partial.drafts = Some(api.draft_notes(iid)?);
+        if self.background.details.as_ref().is_some_and(|p| p.drafts.is_none())
+            && let Some(value) = self.background.get(&api::api_url(&path("/draft_notes")))?
+        {
+            self.background.details.as_mut().expect("still there").drafts = Some(api::parse_value(value)?);
+        }
+        let complete = self.background.details.as_ref().is_some_and(|p| p.mr.is_some() && p.approvals.is_some() && p.drafts.is_some() && p.discussions.is_some());
+        if !complete {
+            return Ok(());
         }
         let partial = self.background.details.take().expect("checked above");
         let snapshot = cache::DetailsSnapshot {
             at: cache::now_secs(),
-            mr: partial.mr.expect("read first"),
-            approvals: partial.approvals.expect("read second"),
-            drafts: partial.drafts.expect("read third"),
-            discussions: partial.discussions.expect("read first"),
+            mr: partial.mr.expect("checked"),
+            approvals: partial.approvals.expect("checked"),
+            drafts: partial.drafts.expect("checked"),
+            discussions: partial.discussions.expect("checked"),
         };
         cache::save_details(project, &snapshot);
         // Shown when it is still the selected merge request; the cache has it either way.

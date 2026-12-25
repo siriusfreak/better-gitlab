@@ -554,8 +554,33 @@ fn send(method: &str, url: String, body: Option<Value>) -> Result<Value, Error> 
         request.body = Some(json_body(&body).into_bytes());
     }
 
+    // Replayed background work: GETs come from responses read without waiting (see [`replay`]).
+    if method == "GET"
+        && let Some(answer) = REPLAY.with(|r| {
+            let mut r = r.borrow_mut();
+            let replay = r.as_mut()?;
+            Some(match replay.ready.get(&request.url) {
+                Some(value) => Ok(value.clone()),
+                None => {
+                    replay.missing.push(request.url.clone());
+                    Err(Error::Failed(PENDING.into()))
+                }
+            })
+        })
+    {
+        return answer;
+    }
+    if REPLAY.with(|r| r.borrow().is_some()) {
+        return Err("Background work reads only.".into());
+    }
+
     let response = fetch(&request)?;
     require_callback_read_budget()?;
+    answer(response)
+}
+
+/// What a GitLab response means: its JSON, or the error to show.
+pub(crate) fn answer(response: openidea_plugin::HttpResponse) -> Result<Value, Error> {
     if response.status == 401 {
         // Maybe another account's token now: who "me" is gets asked again.
         crate::cache::forget_me();
@@ -570,6 +595,74 @@ fn send(method: &str, url: String, body: Option<Value>) -> Result<Value, Error> 
     }
 }
 
+const PENDING: &str = "waiting for GitLab";
+
+struct Replay {
+    ready: std::collections::BTreeMap<String, Value>,
+    missing: Vec<String>,
+}
+
+thread_local! {
+    static REPLAY: std::cell::RefCell<Option<Replay>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `work` with its GitLab reads answered from `ready` (URL → JSON) instead of the network.
+/// A read that isn't there fails `work` and is listed in the second value: the caller starts it
+/// without waiting ([`start_get`]) and runs `work` again once it is in. Writes are refused.
+pub(crate) fn replay<T>(ready: std::collections::BTreeMap<String, Value>, work: impl FnOnce() -> Result<T, Error>) -> (Result<T, Error>, Vec<String>, std::collections::BTreeMap<String, Value>) {
+    let previous = REPLAY.with(|r| r.borrow_mut().replace(Replay { ready, missing: Vec::new() }));
+    begin_budget();
+    let result = work();
+    let replay = REPLAY.with(|r| std::mem::replace(&mut *r.borrow_mut(), previous)).expect("set above");
+    let mut missing = replay.missing;
+    missing.dedup();
+    (result, missing, replay.ready)
+}
+
+/// Starts a GET of `url` (an API URL) on the host without waiting (API 1.26). The host fires
+/// the `timer` event once it has finished.
+pub(crate) fn start_get(url: &str, timer: &str) -> Result<host::PendingResponse, Error> {
+    if !url.starts_with(&format!("{}/api/v4/", server())) {
+        return Err(Error::Invalid("not a GitLab API URL".into()));
+    }
+    let request = HttpRequest {
+        method: "GET".into(),
+        url: url.to_owned(),
+        headers: vec![("Authorization".into(), authorization(&server())?)],
+        body: None,
+        timeout_ms: Some(30_000),
+    };
+    host::start_fetch(&request, Some(timer)).map_err(|e| match e {
+        Error::Denied(capability) if capability.starts_with("net") => Error::Invalid(host_not_allowed()),
+        other => other,
+    })
+}
+
+/// The API URL of `path` (`/projects/…`).
+pub(crate) fn api_url(path: &str) -> String {
+    format!("{}/api/v4{path}", server())
+}
+
+/// `path` with `per_page` and `page` added, as every paged read asks for it.
+pub(crate) fn page_path(path: &str, per_page: usize, page: usize) -> String {
+    let separator = if path.contains('?') { '&' } else { '?' };
+    format!("{path}{separator}per_page={per_page}&page={page}")
+}
+
+/// The `/projects/…/merge_requests/<iid><rest>` path.
+pub(crate) fn mr_path(project: &str, iid: u64, rest: &str) -> String {
+    format!("/projects/{}/merge_requests/{iid}{rest}", encode(project))
+}
+
+/// Whether GitLab reads are being replayed (background work): no tasks or prompts then.
+pub(crate) fn replaying() -> bool {
+    REPLAY.with(|r| r.borrow().is_some())
+}
+
+pub(crate) fn parse_value<T: DeserializeOwned>(value: Value) -> Result<T, Error> {
+    parse(value)
+}
+
 fn parse<T: DeserializeOwned>(value: Value) -> Result<T, Error> {
     serde_json::from_value(value).map_err(|e| Error::Failed(format!("Unexpected GitLab response: {e}")))
 }
@@ -578,9 +671,9 @@ fn rest(method: &str, path: &str, body: Option<Value>) -> Result<Value, Error> {
     send(method, format!("{server}/api/v4{path}", server = server()), body)
 }
 
-const MAX_PAGES: usize = 10;
+pub(crate) const MAX_PAGES: usize = 10;
 /// Changed files per page when read in the background: small pages, so a click waits less for one.
-const DIFFS_PER_PAGE: usize = 50;
+pub(crate) const DIFFS_PER_PAGE: usize = 50;
 /// For all the lists of one task, checked before every page; a page can take up to 20 s, so the task ends by 55 s, under its 60 s limit.
 const PAGING_BUDGET_SECS: u64 = 35;
 
@@ -665,7 +758,6 @@ fn paged<T: DeserializeOwned>(path: &str, per_page: usize) -> Result<Vec<T>, Err
 
 /// Without [`begin_budget`], the deadline is `budget_secs` from now.
 pub(crate) fn paged_until<T: DeserializeOwned>(path: &str, per_page: usize, now: impl Fn() -> u64, budget_secs: u64) -> Result<Vec<T>, Error> {
-    let separator = if path.contains('?') { '&' } else { '?' };
     let deadline = DEADLINE.get().unwrap_or_else(|| now() + budget_secs);
     let mut all = Vec::new();
 
@@ -678,7 +770,7 @@ pub(crate) fn paged_until<T: DeserializeOwned>(path: &str, per_page: usize, now:
             break;
         }
 
-        let items: Vec<T> = parse(rest("GET", &format!("{path}{separator}per_page={per_page}&page={page}"), None)?)?;
+        let items: Vec<T> = parse(rest("GET", &page_path(path, per_page, page), None)?)?;
         let last = items.len() < per_page;
         all.extend(items);
         if last {
@@ -850,19 +942,6 @@ impl Project<'_> {
 
     pub fn diffs(&self, iid: u64) -> Result<Vec<FileDiff>, Error> {
         paged(&self.mr(iid, "/diffs"), 100)
-    }
-
-    /// One page of the changed files, and whether more follow: background loading reads one per step.
-    pub fn diffs_page(&self, iid: u64, page: usize) -> Result<(Vec<FileDiff>, bool), Error> {
-        let files: Vec<FileDiff> = parse(rest("GET", &self.mr(iid, &format!("/diffs?per_page={DIFFS_PER_PAGE}&page={page}")), None)?)?;
-        let more = files.len() >= DIFFS_PER_PAGE && page < MAX_PAGES;
-        Ok((files, more))
-    }
-
-    /// The `kind` (state, label, milestone) events of `iid`.
-    pub fn events_of(&self, iid: u64, kind: &str) -> Result<Vec<TimelineEvent>, Error> {
-        let list: Vec<Value> = parse(rest("GET", &self.mr(iid, &format!("/resource_{kind}_events?per_page=100")), None)?)?;
-        Ok(list.iter().map(|e| timeline_event(kind, e)).collect())
     }
 
     /// Newest first, as GitLab lists them.
@@ -1094,7 +1173,7 @@ impl Project<'_> {
     }
 }
 
-fn timeline_event(kind: &str, event: &Value) -> TimelineEvent {
+pub(crate) fn timeline_event(kind: &str, event: &Value) -> TimelineEvent {
     let action = event["action"].as_str().unwrap_or("");
     let text = match kind {
         "state" => event["state"].as_str().unwrap_or("changed").to_owned(),

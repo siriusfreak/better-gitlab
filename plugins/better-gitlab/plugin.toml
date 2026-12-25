@@ -1,21 +1,20 @@
 id = "gleisdreieck.better-gitlab"
 name = "Better GitLab"
-version = "1.0.6"
+version = "1.1.0"
 description = """GitLab merge request review in OpenIDEA, on gitlab.com or a self-hosted server. Review in the IDE's own diff viewer with the threads on their lines: comment, reply, resolve, and keep comments pending until you submit the review. The GitLab Changes tool window lists the changed files with their unresolved threads; the editor shows the current branch's open threads at the end of their lines. The GitLab window lists merge requests with filters (cached, so it opens at once), shows Details with approvals, pipeline and merge, the discussion, commits and pipelines with job logs, checks out branches in one step, and creates merge requests. Based on aritti.gitlab by Arnaud Ritti."""
 authors = ["gleisdreieck contributors", "Arnaud Ritti (aritti.gitlab)"]
 homepage = "https://github.com/siriusfreak/better-gitlab"
 license = "MIT"
 change-notes = """\
-1.0.6: Default shortcuts: next / previous unresolved thread Ctrl+Alt+Shift+. / , (⌘⌥⇧. / , on macOS), reply Ctrl+Alt+Shift+/ (⌘⌥⇧/), resolve Ctrl+Alt+Shift+Enter (⌘⌥⇧↩), acting on the thread the walk is at. \
-1.0.5: Fix comments: check out the branch, then walk unresolved threads in the real editor at their lines (followed through local edits), with Reply, quick replies, Resolve and the next thread on the line. Changes live in the GitLab Changes window, whose diff tabs the IDE reuses (preview on click, focus when open). \
-1.0.4: Changes from local git; the Changes tree with icons, colours and viewed marks. \
-1.0.3: Navigation never waits for background reads; Copy Timing Report. \
-1.0.2: No more "Script error." floods. \
-1.0.1: GitLab server accepts a bare host. \
+1.1.0: Requires OpenIDEA 0.1.63 (API 1.26). Background GitLab reads run on the IDE side (at most four at a time), so clicks never wait for them. Open in Diff is back on the editor thread card; a thread's diff opens at its line, and opening it again focuses the same tab. \
+1.0.6: Default shortcuts for walking and answering review threads. \
+1.0.5: Fix comments in the editor; diff tabs reused from the GitLab Changes window. \
+1.0.4: Changes from local git; the Changes tree with icons and colours. \
+1.0.3: Copy Timing Report. 1.0.2: no "Script error." floods. 1.0.1: bare host in the server setting. \
 1.0.0: First release, based on aritti.gitlab 0.5.0."""
 categories = ["vcs"]
 icon = "icon.svg"
-engines.openidea = "^1.24"
+engines.openidea = "^1.26"
 wasm = "dist/plugin.wasm"
 activation = ["on-view:merge-requests", "on-view:gitlab-changes", "on-event:vcs-changed", "on-event:file-opened", "on-event:file-saved", "on-file:**/.gitlab-ci.yml", "on-file:**/*.gitlab-ci.yml"]
 

@@ -8,7 +8,7 @@ Based on [aritti.gitlab](https://github.com/arnaud-ritti/openidea-plugins/tree/m
 
 ## Requirements
 
-- OpenIDEA 0.1.61 or newer (plugin API 1.24).
+- OpenIDEA 0.1.63 or newer (plugin API 1.26). Better GitLab 1.0.6 is the last version for OpenIDEA 0.1.61–0.1.62.
 - A gitlab.com account, or a self-hosted GitLab served over HTTPS.
 - A personal access token with the `api` and `read_user` scopes.
 - A project with a git remote on that server (`https://`, `ssh://` or `git@host:`). When several remotes point there, `origin` wins.
@@ -148,7 +148,7 @@ The review happens in the IDE's own diff viewer, as for a GitHub pull request:
 
 ### Review mode in the editor
 
-When the checked-out branch has an open merge request, its unresolved threads show at the end of their lines in open files: `💬 bob: Why is this needed? (1 reply)`. Hovering shows the whole conversation, rendered, with **Reply…**, **Reply & Resolve…**, **Resolve** and **Next Unresolved**. A gutter marker sits on the same line. Turn it off with **Show the current branch's unresolved merge request threads in the editor**.
+When the checked-out branch has an open merge request, its unresolved threads show at the end of their lines in open files: `💬 bob: Why is this needed? (1 reply)`. Hovering shows the whole conversation, rendered, with **Reply…**, **Reply & Resolve…**, **Resolve**, **Next Unresolved** and **Open in Diff**. A gutter marker sits on the same line. Turn it off with **Show the current branch's unresolved merge request threads in the editor**.
 
 ### Address review comments
 
@@ -265,7 +265,7 @@ Find them in Search Everywhere › Actions (⇧⇧) under **GitLab**. Default sh
 | **GitLab: Show Current Branch's Merge Request** | Selects the current branch's merge request (also in the status bar item's menu). | — |
 | **GitLab: Address Review Comments** | Checks out (or pulls) the merge request's branch and opens its first unresolved thread in the editor. | Details button **Fix comments** |
 | **GitLab: Next Unresolved Thread** / **GitLab: Previous Unresolved Thread** | With the merge request's branch checked out, opens the next or previous unresolved thread's line in the local file. Otherwise, moves to it in **Discussion**. | Status bar `💬 n/m`, editor card **Next Unresolved**; Alt+↓ / Alt+↑ in **Discussion** |
-| **GitLab: Open Thread in Diff** | Opens a thread of the current branch's (or the selected) merge request in its review diff. | Editor hover card **Open in Diff** |
+| **GitLab: Open Thread in Diff** | Opens a thread of the current branch's (or the selected) merge request in its review diff, scrolled to the thread. Opening it again focuses the same tab. | Editor hover card **Open in Diff** |
 | **GitLab: Resolve Thread** | Resolves a thread of the current branch's merge request. | Editor hover card **Resolve** |
 | **GitLab: Reply to Thread** / **Reply and Resolve Thread** | Quick reply (*Done.*, *Fixed in the latest push.*, *Won't fix: …*) or your own text, then the next thread. | Editor hover card **Reply…** / **Reply & Resolve…** |
 | **GitLab: Check Out Merge Request Branch** | Fetches only the selected merge request's branch and switches to it; asks to stash local changes; offers a worktree that already has the branch. | Merge Requests row context menu **Check Out Branch**, Details button **Check Out Branch** |
@@ -372,9 +372,13 @@ More: [repository troubleshooting](../../README.md#troubleshooting).
 - REST API under `https://gitlab.com/api/v4` (or `<server>/api/v4`). `https://gitlab.com/api/graphql` is used for Mark as Draft / Mark as Ready.
 - The IDE puts the token in the `Authorization` header; the plugin only gets secret placeholders.
 - A self-hosted server uses `net:setting:server`: OpenIDEA derives the host from **GitLab server** and asks you to approve it when you apply the value; changing the value needs a new approval, and clearing it drops the approval. `net:ask` remains as a fallback for commands. Both are revocable under Settings › Plugins.
-- The review diffs and the GitLab Changes tool window need plugin API 1.24 (OpenIDEA 0.1.61).
+- Background requests use `net.start` (plugin API 1.26, OpenIDEA 0.1.63); review diffs and the GitLab Changes tool window need API 1.24.
 - Lists are read page by page: merge requests 50 per page, projects 100 per page, up to 10 pages each. All the lists of one command or refresh share a 35 s budget; lists after it are partial or empty.
 - Background lookups (the current branch's merge request) share 3 s for all their requests, because the IDE stops an event handler after 5 s.
+
+### Background requests
+
+GitLab is read in the background without holding up the plugin. The requests are started on the IDE's side (`net.start`, API 1.26), at most four at a time, and the plugin keeps answering clicks while they run. A finished request wakes the plugin, which shows the result and starts the next one. This covers the list's update, the opened merge request's details and threads, the changed files, an expanded timeline, the Details of the list's first merge requests, and the current branch's merge request. A failed request is logged and the background pauses for 15 s.
 
 ### Large repositories
 
